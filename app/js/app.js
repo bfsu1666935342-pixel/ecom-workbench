@@ -3834,7 +3834,6 @@ function addConfigProposal(refs, ev) {
   function showHelp() {
     const html =
       '<div class="modal-head"><div><h2>使用说明</h2><p>三步开始，以及常用快捷键。</p></div><button class="modal-close" data-close type="button">×</button></div>' +
-      updateBlockHtml() +
       '<div class="help">' +
       '<h3>1. 填 Key</h3><p>到 <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">platform.deepseek.com</a> 创建 API Key，在「设置」里填入。按量计费，每次回答下方会显示本次用量。</p>' +
       '<h3>2. 选技能</h3><p>左侧技能库覆盖选品、Listing、关键词、广告、竞品、差评、利润、库存、合规、客服。点开一个技能，填几项信息，或者直接用常用问法开始。</p>' +
