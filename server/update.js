@@ -58,13 +58,11 @@ async function checkForUpdate(currentVersion, opts = {}) {
   }
   const rel = await github('/latest');
   const tag = String(rel.tag_name || '');
-  // 优先用“仅代码”的小包（不含 runtime，几 MB）；
-  // 没有就退回完整包（首次安装用得上）。
+  // 固定下完整包：保证本地文件和仓库/发布包完全一致。
+  // （-app 小包不含 runtime，只在网络极差时才有意义，这里不用。）
   const zips = (rel.assets || []).filter((a) => /\.zip$/i.test(a.name || ''));
   const asset =
-    zips.find((a) => /-app\.zip$/i.test(a.name || '')) ||
-    zips.find((a) => !/full/i.test(a.name || '')) ||
-    zips[0];
+    zips.find((a) => !/-app\.zip$/i.test(a.name || '')) || zips[0];
   const result = {
     current: currentVersion,
     latest: tag.replace(/^v/i, ''),

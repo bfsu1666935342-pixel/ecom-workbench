@@ -83,28 +83,6 @@ $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
 $hashFile = Join-Path $dist 'SHA256.txt'
 Set-Content -Path $hashFile -Value ("$hash  $(Split-Path $zip -Leaf)") -Encoding ASCII
 Write-Host ""
-# 额外产出一个“仅代码”小包：不含 runtime（node/python 有 45MB），
-# 应用内更新优先下这个，几十秒就能更新完。
-try {
-  $appStage = Join-Path $root '_dist\EcomWorkbenchApp'
-  if (Test-Path $appStage) { Remove-Item $appStage -Recurse -Force }
-  New-Item -ItemType Directory -Force -Path $appStage | Out-Null
-  foreach ($item in $items) {
-    if ($item -eq 'runtime') { continue }
-    $src = Join-Path $root $item
-    if (-not (Test-Path $src)) { continue }
-    Copy-Item $src (Join-Path $appStage $item) -Recurse -Force
-  }
-  $skillsSrc = Join-Path $stage 'skills'
-  if (Test-Path $skillsSrc) { Copy-Item $skillsSrc (Join-Path $appStage 'skills') -Recurse -Force }
-  $appZip = Join-Path $dist ("EcomWorkbench-v$version-app.zip")
-  if (Test-Path $appZip) { Remove-Item $appZip -Force }
-  Compress-Archive -Path (Join-Path $appStage '*') -DestinationPath $appZip -CompressionLevel Optimal
-  Write-Host "小包：$appZip"
-} catch {
-  Write-Host "小包生成失败（不影响完整包）：$($_.Exception.Message)"
-}
-
 Write-Host "完成：$zip"
 Write-Host "SHA256：$hash"
 Write-Host "大小：$size MB"
