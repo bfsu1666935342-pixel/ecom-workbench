@@ -3594,15 +3594,9 @@ function addConfigProposal(refs, ev) {
       restartBtn.addEventListener('click', async () => {
         restartBtn.disabled = true;
         restartBtn.textContent = '重启中…';
-        try {
-          await fetch('/api/restart', { method: 'POST' });
-          toast('已发出重启，6 秒后自动刷新');
-          setTimeout(() => location.reload(), 6000);
-        } catch (err) {
-          toast('重启失败：' + err.message, true);
-          restartBtn.disabled = false;
-          restartBtn.textContent = '重启生效';
-        }
+        showRestartOverlay();
+        fetch('/api/restart', { method: 'POST' }).catch(() => {});
+        waitForServer();
       });
     }
     // ---- 版本与更新 ----
@@ -4548,6 +4542,50 @@ if (skillPickBtn) {
   }
 
   window.startChatWatch = startChatWatch; // 供 index.html 独立触发（不依赖 IIFE 走到末尾）
+
+  // ---- 重启等待遮罩：不再弹任何命令行窗口 ----
+  function showRestartOverlay() {
+    let el = document.getElementById('restartMask');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'restartMask';
+      el.className = 'restart-mask';
+      el.innerHTML =
+        '<div class="restart-card">' +
+        '<div class="restart-spin"></div>' +
+        '<div class="restart-title">正在重启工作台</div>' +
+        '<div class="restart-sub" data-rs>服务恢复后会自动刷新，一般 5–15 秒</div>' +
+        '</div>';
+      document.body.append(el);
+    }
+    el.classList.remove('hidden');
+  }
+
+  function hideRestartOverlay() {
+    const el = document.getElementById('restartMask');
+    if (el) el.classList.add('hidden');
+  }
+
+  async function waitForServer() {
+    const started = Date.now();
+    const sub = () => document.querySelector('#restartMask [data-rs]');
+    for (let i = 0; i < 60; i += 1) {
+      await new Promise((r) => setTimeout(r, 700));
+      const secs = Math.round((Date.now() - started) / 1000);
+      if (sub()) sub().textContent = '已等待 ' + secs + ' 秒，服务恢复后自动刷新';
+      try {
+        const resp = await fetch('/api/health?_=' + Date.now(), { cache: 'no-store' });
+        if (resp.ok) {
+          if (sub()) sub().textContent = '已恢复，正在刷新…';
+          setTimeout(() => location.reload(), 500);
+          return;
+        }
+      } catch {
+        /* 还没起来，继续等 */
+      }
+    }
+    if (sub()) sub().textContent = '超过 40 秒还没起来。可以关掉这个页面，重新双击 Start.bat。';
+  }
 
   function bindBgStop() {
     const btn = document.getElementById('bgStop');

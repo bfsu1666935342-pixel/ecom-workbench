@@ -1870,7 +1870,7 @@ input[type="password"]::-webkit-credentials-auto-fill-button {
 
 
 /* ---------- 知识库 ---------- */
-.kb-form { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 14px 0 18px; background: #fbfcfe; }
+.kb-form { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 14px 0 18px; background: var(--sunken); }
 .kb-row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 10px; }
 .kb-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
 .kb-field span { font-size: 11px; }
@@ -1884,14 +1884,14 @@ input[type="password"]::-webkit-credentials-auto-fill-button {
 .kb-hint { color: var(--muted); font-size: 11px; margin: 2px 0 0; }
 .kb-toolbar { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
 .kb-filters { display: flex; gap: 6px; flex-wrap: wrap; }
-.kb-chip { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 4px 12px; font-size: 12px; cursor: pointer; color: #444; }
-.kb-chip.active { background: #1f2937; border-color: #1f2937; color: #fff; }
+.kb-chip { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 4px 12px; font-size: 12px; cursor: pointer; color: #444; }
+.kb-chip.active { background: var(--primary); border-color: var(--primary); color: var(--bg); }
 #kbSearch { flex: 1 1 200px; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; font: inherit; font-size: 13px; }
 .kb-list { display: flex; flex-direction: column; gap: 10px; }
-.kb-item { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: #fff; }
+.kb-item { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: var(--surface); }
 .kb-meta { display: flex; gap: 10px; align-items: center; font-size: 11px; color: var(--muted); margin-bottom: 6px; }
-.kb-tag { background: #eef2f7; color: #374151; border-radius: 5px; padding: 1px 8px; }
-.kb-body { font-size: 13px; line-height: 1.7; white-space: pre-wrap; color: #1a1a1a; }
+.kb-tag { background: var(--sunken); color: var(--ink-2); border-radius: 5px; padding: 1px 8px; }
+.kb-body { font-size: 13px; line-height: 1.7; white-space: pre-wrap; color: var(--ink); }
 .kb-note { margin-top: 6px; font-size: 12px; color: var(--muted); }
 .kb-acts { margin-top: 8px; display: flex; gap: 8px; }
 .kb-empty { color: var(--muted); font-size: 13px; padding: 24px 0; text-align: center; }
@@ -1902,18 +1902,18 @@ input[type="password"]::-webkit-credentials-auto-fill-button {
 
 
 /* 知识库说明 */
-.kb-help { border: 1px solid var(--line); border-radius: 10px; background: #fbfcfe; margin: 10px 0 4px; }
-.kb-help summary { cursor: pointer; padding: 10px 14px; font-size: 13px; color: #374151; list-style: none; }
+.kb-help { border: 1px solid var(--line); border-radius: 10px; background: var(--sunken); margin: 10px 0 4px; }
+.kb-help summary { cursor: pointer; padding: 10px 14px; font-size: 13px; color: var(--ink-2); list-style: none; }
 .kb-help summary::-webkit-details-marker { display: none; }
 .kb-help summary::before { content: '▸ '; color: var(--muted); }
 .kb-help[open] summary::before { content: '▾ '; }
 .kb-help-body { display: flex; gap: 28px; padding: 4px 18px 16px; flex-wrap: wrap; }
 .kb-help-col { flex: 1 1 320px; min-width: 260px; }
-.kb-help-col h4 { margin: 10px 0 4px; font-size: 12px; color: #111; }
+.kb-help-col h4 { margin: 10px 0 4px; font-size: 12px; color: var(--ink); }
 .kb-help-col ul { margin: 0 0 6px 18px; padding: 0; }
-.kb-help-col li { font-size: 12px; color: #444; line-height: 1.7; }
+.kb-help-col li { font-size: 12px; color: var(--ink-2); line-height: 1.7; }
 .kb-count { margin-left: auto; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.kb-empty-title { font-size: 14px; color: #222; margin-bottom: 6px; }
+.kb-empty-title { font-size: 14px; color: var(--ink); margin-bottom: 6px; }
 .kb-empty-sub { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
 .kb-empty-cats { display: flex; gap: 8px; justify-content: center; margin-bottom: 14px; }
 .kb-empty-cats span { border: 1px solid var(--line); border-radius: 999px; padding: 3px 12px; font-size: 12px; color: #444; background: #fff; }
@@ -1934,3 +1934,30 @@ input[type="password"]::-webkit-credentials-auto-fill-button {
 /* 会话条目：后台运行小圈 */
 .session-spin{width:11px;height:11px;flex:0 0 11px;border-radius:50%;border:1.6px solid #cfd8e6;border-top-color:#2b5bd7;animation:spin .8s linear infinite;margin-right:6px}
 @keyframes spin{to{transform:rotate(360deg)}}
+
+
+/* 重启遮罩 */
+.restart-mask{position:fixed;inset:0;background:rgba(250,251,252,.92);backdrop-filter:blur(3px);z-index:200;display:flex;align-items:center;justify-content:center}
+.restart-mask.hidden{display:none}
+.restart-card{text-align:center;background:#fff;border:1px solid #e8eaf0;border-radius:16px;padding:28px 34px;box-shadow:0 20px 60px -30px rgba(20,30,60,.35);min-width:240px}
+.restart-spin{width:26px;height:26px;margin:0 auto 14px;border-radius:50%;border:2.5px solid #e6eaf2;border-top-color:#16171b;animation:spin .9s linear infinite}
+.restart-title{font-size:14.5px;font-weight:600;margin-bottom:5px}
+.restart-sub{font-size:12px;color:#6f757f}
+
+
+/* 知识库：深色模式下别用白卡片 */
+[data-theme="dark"] .kb-item { background: var(--surface); }
+[data-theme="dark"] .kb-tag { background: rgba(255, 255, 255, 0.08); color: var(--ink-2); }
+[data-theme="dark"] .kb-help { background: var(--sunken); }
+[data-theme="dark"] .kb-help summary,
+[data-theme="dark"] .kb-help-col h4,
+[data-theme="dark"] .kb-help-col li,
+[data-theme="dark"] .kb-body { color: var(--ink-2); }
+[data-theme="dark"] .kb-chip { background: var(--surface); color: var(--ink-2); }
+[data-theme="dark"] .kb-chip.active { background: var(--primary); color: var(--bg); border-color: var(--primary); }
+[data-theme="dark"] .kb-field input,
+[data-theme="dark"] .kb-field select,
+[data-theme="dark"] .kb-field textarea { background: var(--sunken); color: var(--ink); border-color: var(--line); }
+[data-theme="dark"] .kb-empty-cats span { background: var(--surface); color: var(--ink-2); }
+
+[data-theme="dark"] .kb-form { background: #141416; }

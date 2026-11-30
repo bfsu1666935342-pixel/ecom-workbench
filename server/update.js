@@ -58,7 +58,13 @@ async function checkForUpdate(currentVersion, opts = {}) {
   }
   const rel = await github('/latest');
   const tag = String(rel.tag_name || '');
-  const asset = (rel.assets || []).find((a) => /\.zip$/i.test(a.name || ''));
+  // 优先用“仅代码”的小包（不含 runtime，几 MB）；
+  // 没有就退回完整包（首次安装用得上）。
+  const zips = (rel.assets || []).filter((a) => /\.zip$/i.test(a.name || ''));
+  const asset =
+    zips.find((a) => /-app\.zip$/i.test(a.name || '')) ||
+    zips.find((a) => !/full/i.test(a.name || '')) ||
+    zips[0];
   const result = {
     current: currentVersion,
     latest: tag.replace(/^v/i, ''),
@@ -324,32 +330,77 @@ function startRestart(appRoot) {
   const nodeExe = fs.existsSync(runtimeNode) ? runtimeNode : process.execPath;
   const mainJs = path.join(appRoot, 'server', 'main.js');
   const logFile = path.join(appRoot, 'data', 'restart.log');
+
   let port = 7871;
   try {
     port = Number(require(path.join(appRoot, 'config.json')).port) || 7871;
   } catch {
     /* 用默认端口 */
   }
-  const ps = (cmd) => 'powershell -NoProfile -ExecutionPolicy Bypass -Command "' + cmd + '"';
 
-  const lines = [
-    '@echo off',
-    'ping 127.0.0.1 -n 3 >nul',
-    'cd /d "' + appRoot + '"',
-    // 第一次尝试
-    ps("Start-Process -FilePath '" + nodeExe + "' -ArgumentList '" + mainJs + "','--no-open' -WorkingDirectory '" + appRoot + "' -WindowStyle Hidden"),
-    'ping 127.0.0.1 -n 7 >nul',
-    // 检查端口，没起来再试一次
-    ps("if (-not (Test-NetConnection -ComputerName 127.0.0.1 -Port " + port + " -InformationLevel Quiet -WarningAction SilentlyContinue)) { Start-Process -FilePath '" + nodeExe + "' -ArgumentList '" + mainJs + "','--no-open' -WorkingDirectory '" + appRoot + "' -WindowStyle Hidden; Add-Content -Path '" + logFile + "' -Value ((Get-Date -Format o) + ' retry started') }"),
-  ];
-  const script = path.join(os.tmpdir(), 'ecom-restart-' + Date.now() + '.cmd');
-  fs.writeFileSync(script, lines.join('\r\n'), 'utf8');
-  try {
-    fs.appendFileSync(logFile, new Date().toISOString() + ' restart -> ' + nodeExe + ' | ' + mainJs + '\n', 'utf8');
-  } catch {}
-  const child = spawn('cmd.exe', ['/c', script], { detached: true, stdio: 'ignore', windowsHide: true });
+  // 纯 node 的看护进程：等旧进程放开端口 → 起新进程。
+  // 不经过 cmd / powershell，所以不会闪黑框。
+  const helper = `
+const net = require('net');
+const fs = require('fs');
+const { spawn } = require('child_process');
+const nodeExe = ${JSON.stringify(nodeExe)};
+const mainJs = ${JSON.stringify(mainJs)};
+const appRoot = ${JSON.stringify(appRoot)};
+const port = ${JSON.stringify(port)};
+const logFile = ${JSON.stringify(logFile)};
+const log = (m) => { try { fs.appendFileSync(logFile, new Date().toISOString() + ' ' + m + '\\n'); } catch (e) {} };
+
+function portFree() {
+  return new Promise((resolve) => {
+    const s = net.connect({ host: '127.0.0.1', port, timeout: 400 });
+    s.on('connect', () => { s.destroy(); resolve(false); });
+    s.on('timeout', () => { s.destroy(); resolve(true); });
+    s.on('error', () => resolve(true));
+  });
+}
+
+function start() {
+  const child = spawn(nodeExe, [mainJs, '--no-open'], {
+    cwd: appRoot,
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+    env: Object.assign({}, process.env, { ECOM_RESTARTED: '1' }),
+  });
   child.unref();
-  setTimeout(() => process.exit(0), 900);
+  log('started pid=' + child.pid);
+}
+
+(async () => {
+  for (let i = 0; i < 60; i += 1) {
+    if (await portFree()) break;
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  start();
+  for (let i = 0; i < 40; i += 1) {
+    await new Promise((r) => setTimeout(r, 500));
+    if (!(await portFree())) { log('up'); process.exit(0); }
+  }
+  log('retry');
+  start();
+  process.exit(0);
+})();
+`;
+
+  try {
+    fs.appendFileSync(logFile, new Date().toISOString() + ' restart(helper) port=' + port + '\n', 'utf8');
+  } catch {
+    /* 日志失败不影响重启 */
+  }
+
+  const child = spawn(process.execPath, ['-e', helper], {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+  });
+  child.unref();
+  setTimeout(() => process.exit(0), 400);
 }
 
 /** 供 /api/restart 用：直接重启当前实例 */

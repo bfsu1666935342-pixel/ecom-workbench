@@ -145,90 +145,173 @@ async function direct(url, timeoutMs) {
  * 下载一个网址，自动在「直连」和「本地代理」之间切换。
  * 返回 { buffer, via: 'direct'|'proxy:port' }
  */
+// 拉一段（Range）并限时，用来测速；返回 { bytes, total, ms }
+async function probeFetch(target, timeoutMs) {
+  const t0 = Date.now();
+  const resp = await fetch(target, {
+    headers: { 'User-Agent': 'ecom-workbench', Range: 'bytes=0-262143' },
+    signal: AbortSignal.timeout(timeoutMs),
+    redirect: 'follow',
+  });
+  if (!resp.ok && resp.status !== 206) throw new Error('HTTP ' + resp.status);
+  const total = Number((resp.headers.get('content-range') || '').split('/')[1]) || 0;
+  let bytes = 0;
+  if (resp.body) {
+    const reader = resp.body.getReader();
+    while (bytes < 262144) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value ? value.length : 0;
+    }
+    try {
+      await reader.cancel();
+    } catch {
+      /* 忽略 */
+    }
+  }
+  return { bytes, total, ms: Math.max(1, Date.now() - t0) };
+}
+
+// 下载一段，从 start 开始；超过 stallMs 没有新数据就放弃（交给下一条路续传）
+async function pullRange(target, start, onChunk, stallMs) {
+  const headers = { 'User-Agent': 'ecom-workbench' };
+  if (start > 0) headers.Range = 'bytes=' + start + '-';
+  const resp = await fetch(target, { headers, redirect: 'follow' });
+  if (!resp.ok && resp.status !== 206) throw new Error('HTTP ' + resp.status);
+  // 服务器不支持 Range（回了 200）→ 从头来，之前的字节作废
+  const ranged = resp.status === 206;
+  if (resp.body) {
+    const reader = resp.body.getReader();
+    for (;;) {
+      const timer = setTimeout(() => {
+        try {
+          reader.cancel();
+        } catch {
+          /* 忽略 */
+        }
+      }, stallMs);
+      let chunk;
+      try {
+        chunk = await reader.read();
+      } finally {
+        clearTimeout(timer);
+      }
+      if (chunk.done) break;
+      if (chunk.value && chunk.value.length) onChunk(chunk.value);
+    }
+  }
+  return { ranged, total: Number(resp.headers.get('content-length')) || 0 };
+}
+
 async function downloadAny(url, opts = {}) {
   const timeoutMs = opts.timeoutMs || 120000;
   const preferProxy = Boolean(opts.preferProxy);
+  const onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : () => {};
   const errors = [];
 
-  const tryDirect = async () => {
-    let target = url;
-    for (let hop = 0; hop < 5; hop += 1) {
-      const resp = await fetch(target, {
-        headers: { 'User-Agent': 'ecom-workbench' },
-        signal: AbortSignal.timeout(Math.min(timeoutMs, 600000)),
-        redirect: 'manual',
-      });
-      if (resp.status >= 300 && resp.status < 400) {
-        const loc = resp.headers.get('location');
-        if (!loc) break;
-        target = new URL(loc, target).toString();
-        continue;
-      }
-      if (!resp.ok) throw new Error('HTTP ' + resp.status);
-      return Buffer.from(await resp.arrayBuffer());
-    }
-    throw new Error('重定向太多');
-  };
+  // 1) 候选：镜像 + 直连 + 代理（代理放最后，它只能整包下，不能续传）
+  const httpCandidates = [
+    ...MIRROR_PREFIXES.map((prefix) => ({
+      label: '镜像 ' + prefix.replace('https://', '').replace(/\/$/, ''),
+      kind: 'mirror',
+      url: prefix + url,
+    })),
+    { label: '直连', kind: 'direct', url },
+  ];
+  const proxyCandidates = PROXY_CANDIDATES.map(parseProxy)
+    .filter(Boolean)
+    .map((proxy) => ({ label: '代理 ' + proxy.port, kind: 'proxy', proxy }));
 
-  const tryProxy = async (proxy) => {
-    let target = url;
-    for (let hop = 0; hop < 5; hop += 1) {
-      const res = await proxyGet(proxy, target, timeoutMs, opts.onProgress);
-      if (res.status >= 300 && res.status < 400 && res.headers.location) {
-        target = new URL(res.headers.location, target).toString();
-        continue;
-      }
-      if (res.status !== 200) throw new Error('代理 HTTP ' + res.status);
-      return res.body;
-    }
-    throw new Error('代理重定向太多');
-  };
-
-  // 默认代理优先：国内网络直连 github 的二进制经常是黑洞（不拒绝、不响应），
-  // 先试直连会白等好几分钟。
-  const tryMirror = async (prefix) => {
-    const target = prefix + url;
-    const resp = await fetch(target, {
-      headers: { 'User-Agent': 'ecom-workbench' },
-      signal: AbortSignal.timeout(Math.min(timeoutMs, 600000)),
-      redirect: 'follow',
-    });
-    if (!resp.ok) throw new Error('镜像 HTTP ' + resp.status);
-    return Buffer.from(await resp.arrayBuffer());
-  };
-
-  const order = preferProxy === false ? ['direct', 'mirror', 'proxy'] : ['proxy', 'mirror', 'direct'];
-  for (const mode of order) {
-    if (mode === 'direct') {
+  // 2) 测速：每条拉 256KB，短的超时，谁快谁先上
+  const measured = await Promise.all(
+    httpCandidates.map(async (cand) => {
       try {
-        const buffer = await tryDirect();
-        return { buffer, via: 'direct' };
+        const r = await probeFetch(cand.url, 4000);
+        if (r.bytes < 8192) throw new Error('拿不到数据');
+        return { ...cand, speed: r.bytes / r.ms, total: r.total };
       } catch (err) {
-        errors.push('直连：' + err.message);
+        return { ...cand, speed: 0, error: err.message };
       }
-    } else if (mode === 'mirror') {
-      for (const prefix of MIRROR_PREFIXES) {
-        try {
-          const buffer = await tryMirror(prefix);
-          return { buffer, via: 'mirror:' + prefix.replace('https://', '').replace(/\/$/, '') };
-        } catch (err) {
-          errors.push('镜像 ' + prefix.replace('https://', '') + '：' + err.message);
-        }
+    }),
+  );
+  const usable = measured.filter((c) => c.speed > 0).sort((a, b) => b.speed - a.speed);
+  const dead = measured.filter((c) => c.speed === 0);
+  for (const d of dead) errors.push(d.label + '：' + (d.error || '测速失败'));
+
+  const order = preferProxy === false ? [...usable, ...proxyCandidates] : [...usable, ...proxyCandidates];
+  if (!order.length) throw new Error('下载失败（' + errors.slice(0, 4).join('；') + '）');
+
+  // 3) 下载：按速度顺序尝试，断了就换下一条，已下的字节保留（Range 续传）
+  const parts = [];
+  let have = 0;
+  let total = usable[0] && usable[0].total ? usable[0].total : 0;
+  let via = '';
+
+  for (const cand of order) {
+    if (have && total && have >= total) break;
+    if (cand.kind === 'proxy') {
+      // 代理：整包下载，只在还没有任何字节时用
+      if (have > 0) continue;
+      try {
+        const body = await tryProxyStream(cand.proxy, url, timeoutMs);
+        parts.push(body);
+        have += body.length;
+        via = 'proxy:' + cand.proxy.port;
+        onProgress(have, Math.max(have, total));
+        break;
+      } catch (err) {
+        errors.push(cand.label + '：' + err.message);
+        continue;
       }
-    } else {
-      for (const candidate of PROXY_CANDIDATES) {
-        const proxy = parseProxy(candidate);
-        if (!proxy) continue;
-        try {
-          const buffer = await tryProxy(proxy);
-          return { buffer, via: 'proxy:' + proxy.port };
-        } catch (err) {
-          errors.push('代理 ' + proxy.port + '：' + err.message);
-        }
+    }
+    try {
+      const before = have;
+      const res = await pullRange(
+        cand.url,
+        have,
+        (chunk) => {
+          parts.push(chunk);
+          have += chunk.length;
+          onProgress(have, Math.max(total, have));
+        },
+        15000,
+      );
+      if (!res.ranged && before > 0) {
+        // 这条不支持续传：把之前的部分丢掉重来
+        parts.length = 0;
+        have = 0;
+        throw new Error('不支持续传');
       }
+      if (res.total && !total) total = res.total + before;
+      if (!via) via = cand.label;
+      if (!total || have >= total) break;
+    } catch (err) {
+      errors.push(cand.label + '：' + err.message);
+      // 换下一条，have 保留
     }
   }
-  throw new Error('下载失败（' + errors.slice(0, 4).join('；') + '）');
+
+  if (!parts.length) throw new Error('下载失败（' + errors.slice(0, 4).join('；') + '）');
+  const buffer = Buffer.concat(parts);
+  if (total && buffer.length < total) {
+    throw new Error('下载不完整（' + buffer.length + '/' + total + ' 字节）');
+  }
+  return { buffer, via: via || order[0].label, measured: measured.map((m) => m.label + ' ' + Math.round((m.speed || 0) / 1024) + 'KB/s') };
+}
+
+// 代理整包下载（不支持 Range）
+async function tryProxyStream(proxy, url, timeoutMs) {
+  let target = url;
+  for (let hop = 0; hop < 5; hop += 1) {
+    const res = await proxyGet(proxy, target, timeoutMs);
+    if (res.status >= 300 && res.status < 400 && res.headers.location) {
+      target = new URL(res.headers.location, target).toString();
+      continue;
+    }
+    if (res.status !== 200) throw new Error('代理 HTTP ' + res.status);
+    return res.body;
+  }
+  throw new Error('代理重定向太多');
 }
 
 module.exports = { downloadAny, proxyGet, PROXY_CANDIDATES, MIRROR_PREFIXES };
