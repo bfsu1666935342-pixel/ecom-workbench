@@ -792,6 +792,7 @@
     } else if (view === 'knowledge') {
       $('#chatTitle').textContent = '知识库';
       bindKnowledge();
+  startChatWatch();
       loadKnowledge();
     } else if (view === 'mcp') {
       $('#chatTitle').textContent = '数据源';
@@ -1191,7 +1192,9 @@
     }
   }
 
-  function renderSessions() {
+  const bgSpinning = new Set(); // 正在后台跑的会话 id
+
+function renderSessions() {
     const box = $('#sessionList');
     box.innerHTML = '';
     if (!state.sessions.length) {
@@ -1205,6 +1208,12 @@
       const item = document.createElement('div');
       item.className = 'session-item';
       if (state.session && state.session.id === s.id) item.classList.add('active');
+      if (bgSpinning.has(s.id)) {
+        const spin = document.createElement('span');
+        spin.className = 'session-spin';
+        spin.title = '后台运行中';
+        item.append(spin);
+      }
       const title = document.createElement('span');
       title.className = 't';
       title.textContent = s.title || '新对话';
@@ -1397,10 +1406,7 @@
   /* ================= 会话 ================= */
 
   function newChat(keepSkill) {
-    if (state.streaming) {
-      toast('正在生成，先点停止');
-      return;
-    }
+    if (state.streaming) detachCurrentTurn();
     state.session = null;
     state.messages = [];
     state.skill = keepSkill ? state.skill : null;
@@ -1419,11 +1425,25 @@
     $('#chat').scrollTop = 0;
   }
 
-  async function openSession(id) {
-    if (state.streaming) {
-      toast('正在生成，先点停止');
-      return;
+  // 离开当前对话：断开前端流，服务端继续跑，侧栏显示小圈
+  function detachCurrentTurn() {
+    if (!state.streaming) return;
+    try {
+      if (state.controller) state.controller.abort();
+    } catch {
+      /* 忽略 */
     }
+    state.streaming = false;
+    const sid = state.session && state.session.id;
+    if (sid) bgSpinning.add(sid);
+    renderSessions();
+    startChatWatch();
+    toast('已转到后台，跑完会提示你');
+  }
+
+  async function openSession(id) {
+    // 之前这里会拦住切换；现在允许离开，把当前这一轮交给服务端继续跑
+    if (state.streaming) detachCurrentTurn();
     try {
       const resp = await fetch('/api/session?id=' + encodeURIComponent(id));
       if (!resp.ok) throw new Error('加载失败');
@@ -4460,6 +4480,102 @@ if (skillPickBtn) {
   }
 
   let toastTimer = null;
+  // ---- 后台对话监视：关掉页面后员工还在跑 ----
+  let chatWatchTimer = null;
+  let chatWatchSeen = new Map(); // sessionId -> 上次状态
+
+  async function pollChatWatch() {
+    window.__watchTicks = (window.__watchTicks || 0) + 1;
+    let running = [];
+    try {
+      const data = await (await fetch('/api/chat/active')).json();
+      running = data.running || [];
+
+      // 当前对话正在后台跑 → 提示条
+      const bar = document.getElementById('chatBgBar');
+      const mine = data.run && data.run.status === 'running' && state.session && data.run.sessionId === state.session.id
+        ? data.run
+        : null;
+      if (bar) {
+        const label = bar.querySelector('[data-bgtext]');
+        if (mine && label) {
+          bar.classList.remove('hidden');
+          const secs = Math.max(1, Math.round((Date.now() - mine.startedAt) / 1000));
+          label.textContent = (mine.detached ? '后台继续跑：' : '正在跑：') + mine.phase + ' · ' + secs + ' 秒' +
+            (mine.preview ? ' · ' + mine.preview.slice(-40) : '');
+        } else if (!mine) {
+          bar.classList.add('hidden');
+        }
+      }
+
+      // 后台跑完了 → 清小圈；正开着它就刷新消息
+      for (const sid of Array.from(bgSpinning)) {
+        const still = running.find((x) => x.sessionId === sid);
+        if (!still) {
+          bgSpinning.delete(sid);
+          renderSessions();
+          if (state.session && state.session.id === sid && !state.streaming) {
+            openSession(sid);
+          }
+        }
+      }
+
+      // 别的对话跑完了 → 提示一次（状态从 running 变 done）
+      for (const r of running) chatWatchSeen.set(r.sessionId, 'running');
+      for (const [sid, st] of Array.from(chatWatchSeen)) {
+        const still = running.find((x) => x.sessionId === sid);
+        if (st === 'running' && !still) {
+          chatWatchSeen.set(sid, 'done');
+          if (!(state.session && state.session.id === sid)) toast('有个对话在后台跑完了');
+        }
+      }
+
+      // 右下角小标
+      const pill = document.getElementById('bgRuns');
+      if (pill) {
+        if (running.length) {
+          pill.classList.remove('hidden');
+          pill.textContent = running.length + ' 个对话在后台跑';
+        } else {
+          pill.classList.add('hidden');
+        }
+      }
+    } catch (err) {
+      // 出错也继续轮询，不要停
+      console.warn('[watch]', err && err.message);
+    } finally {
+      chatWatchTimer = setTimeout(pollChatWatch, running.length ? 2500 : 4000);
+    }
+  }
+
+  window.startChatWatch = startChatWatch; // 供 index.html 独立触发（不依赖 IIFE 走到末尾）
+
+  function bindBgStop() {
+    const btn = document.getElementById('bgStop');
+    if (!btn || btn.dataset.bound) return;
+    btn.dataset.bound = '1';
+    btn.addEventListener('click', async () => {
+      if (!state.session) return;
+      await fetch('/api/chat/cancel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId: state.session.id }),
+      }).catch(() => {});
+      toast('已停止');
+    });
+  }
+
+  function startChatWatch() {
+    window.__dbg = { poll: typeof pollChatWatch, timer: typeof chatWatchTimer };
+    try {
+      bindBgStop();
+    } catch (e) {
+      window.__dbg.bindErr = String(e && e.message);
+    }
+    if (chatWatchTimer) clearTimeout(chatWatchTimer);
+    pollChatWatch();
+  }
+
   function toast(message, isError) {
     const t = $('#toast');
     t.textContent = message;
@@ -4473,4 +4589,13 @@ if (skillPickBtn) {
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   }
+
+  // 页面一加载就开始盯着“后台运行的对话”，不然小圈永远消不掉
+  setTimeout(() => {
+    try {
+      startChatWatch();
+    } catch {
+      /* 忽略 */
+    }
+  }, 1500);
 })();

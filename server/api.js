@@ -40,6 +40,10 @@ const {
 function createApi(ctx) {
   const { cfg, store, skills, agents, mcp } = ctx;
   const busy = new Set();
+// 正在跑的对话轮次：关掉页面也继续跑，回来能看到进度或结果
+const chatRuns = new Map(); // sessionId -> { startedAt, phase, preview, status, detached }
+const cancelled = new Set();
+const chatAborts = new Map(); // sessionId -> AbortController（只给显式取消用）
 let shopsCache = null; // 领星店铺列表缓存（10 分钟）
 const spusCache = new Map(); // 按店铺列 SPU 的缓存（10 分钟）
 
@@ -758,6 +762,31 @@ const spusCache = new Map(); // 按店铺列 SPU 的缓存（10 分钟）
       return handleChat(req, res);
     }
 
+    // 有没有对话正在后台跑
+    if (pathname === '/api/chat/active' && req.method === 'GET') {
+      const sid = url.searchParams.get('sessionId') || '';
+      const run = sid ? chatRuns.get(sid) : null;
+      const running = [...chatRuns.values()].filter((r) => r.status === 'running');
+      sendJson(res, 200, { run: run || null, running, count: running.length });
+      return true;
+    }
+
+    // 显式取消（用户点“停止”时才真的中止）
+    if (pathname === '/api/chat/cancel' && req.method === 'POST') {
+      readJsonBody(req, 4096)
+        .then((body) => {
+          const sid = body && body.sessionId;
+          const ctrl = sid ? chatAborts.get(sid) : null;
+          if (ctrl) {
+            cancelled.add(sid);
+            ctrl.abort();
+          }
+          sendJson(res, 200, { ok: Boolean(ctrl) });
+        })
+        .catch(() => sendJson(res, 400, { error: '参数不对' }));
+      return true;
+    }
+
     if (pathname === '/api/outputs' && req.method === 'GET') {
       const limit = Math.min(Number(url.searchParams.get('limit')) || 300, 800);
       const items = [];
@@ -1065,22 +1094,53 @@ const activeSkill = session.skillId ? skillById(session.skillId) : skill;
     let closed = false;
     let ended = false;
     const write = (obj) => {
+      // 先更新进度，再决定要不要转发给浏览器（断开了就只更新进度）
+      const run = chatRuns.get(session.id);
+      if (run) {
+        if (obj.t === 'delta' && obj.text) {
+          run.preview = (run.preview + obj.text).slice(-160);
+          run.phase = '生成中';
+        } else if (obj.t === 'tool') {
+          run.phase = '调用 ' + (obj.name || '工具');
+        } else if (obj.t === 'confirm') {
+          run.phase = '等你确认';
+        } else if (obj.t === 'error') {
+          run.phase = '出错';
+        }
+      }
       if (closed || ended) return;
       try {
         res.write(JSON.stringify(obj) + '\n');
       } catch {
         closed = true;
+        const r2 = chatRuns.get(session.id);
+        if (r2) r2.detached = true;
       }
     };
     const heartbeat = setInterval(() => write({ t: 'ping' }), 15000);
 
     const controller = new AbortController();
+    // 关键：关掉页面 / 切走对话时不再中止这一轮。
+    // 只断开输出，服务端继续跑到结束，结果照常写进会话。
     req.on('aborted', () => {
-      if (!ended) controller.abort();
+      closed = true;
+      const r = chatRuns.get(session.id);
+      if (r) r.detached = true;
     });
     res.on('close', () => {
       closed = true;
-      if (!ended) controller.abort();
+      const r = chatRuns.get(session.id);
+      if (r) r.detached = true;
+    });
+
+    chatAborts.set(session.id, controller);
+    chatRuns.set(session.id, {
+      sessionId: session.id,
+      startedAt: Date.now(),
+      phase: '思考中',
+      preview: '',
+      status: 'running',
+      detached: false,
     });
 
     try {
@@ -1115,6 +1175,20 @@ const activeSkill = session.skillId ? skillById(session.skillId) : skill;
       clearInterval(heartbeat);
       ended = true;
       busy.delete(session.id);
+      cancelled.delete(session.id);
+      chatAborts.delete(session.id);
+      const run = chatRuns.get(session.id);
+      if (run) {
+        run.status = run.phase === '出错' ? 'error' : 'done';
+        run.finishedAt = Date.now();
+        run.phase = run.status === 'error' ? '出错' : '已完成';
+        // 留 10 分钟，前端回来能知道“刚跑完”
+        const timer = setTimeout(() => {
+          const cur = chatRuns.get(session.id);
+          if (cur && cur.status !== 'running') chatRuns.delete(session.id);
+        }, 10 * 60 * 1000);
+        if (timer.unref) timer.unref();
+      }
       if (!res.writableEnded) {
         try {
           res.end();

@@ -128,7 +128,8 @@
             <div class="ctx-bar hidden" id="ctxBar"></div>
             <div class="at-menu hidden" id="atMenu"></div>
             <div class="attachments hidden" id="attachments"></div>
-            <div class="composer" id="composer">
+            <div class="bg-bar hidden" id="chatBgBar"><span class="bg-dot"></span><span data-bgtext>后台继续跑</span><button class="bg-stop" type="button" id="bgStop">停止</button></div>
+          <div class="composer" id="composer">
               <textarea id="input" rows="1" placeholder="说说你现在要处理的事……" autocomplete="off"></textarea>
               <div class="composer-bar">
                 <div class="tools">
@@ -294,5 +295,15 @@
 
   <script src="/js/markdown.js"></script>
   <script src="/js/app.js"></script>
+  <div class="bg-runs hidden" id="bgRuns"></div>
+  <script>
+    // 独立触发后台对话轮询：不依赖 app.js 里的 IIFE 是否走完
+    setInterval(function () {
+      if (window.startChatWatch && !window.__watchStarted) {
+        window.__watchStarted = 1;
+        try { window.startChatWatch(); } catch (e) {}
+      }
+    }, 800);
+  </script>
 </body>
 </html>
