@@ -1563,6 +1563,19 @@ function renderSessions() {
       const wrap = document.createElement('div');
       addRunConfirm({ filesEl: wrap }, msg.card);
       body.append(wrap);
+    } else if (msg.card && msg.card.kind === 'run') {
+      const wrap = document.createElement('div');
+      body.append(wrap);
+      if (msg.card.done) {
+        body.append(runResultCardEl(msg.card));
+      } else {
+        runCardLive(wrap, { label: msg.card.label, skillTitle: msg.card.skillTitle }, {
+          runId: msg.card.runId,
+          label: msg.card.label,
+          skillTitle: msg.card.skillTitle,
+          startedAt: msg.card.startedAt,
+        });
+      }
     } else if (msg.card && msg.card.kind !== 'text') {
       body.append(runResultCardEl(msg.card));
     }
@@ -1844,6 +1857,7 @@ function addRunConfirm(refs, ev) {
         body: JSON.stringify({
           confirmId: ev.id,
           sessionId: state.session ? state.session.id : null,
+          sessionId: state.session ? state.session.id : null,
         }),
       });
       const data = await resp.json();
@@ -1864,7 +1878,8 @@ async function runCardLive(card, ev, started) {
   const label = started.label || ev.label || '运行';
   const title = started.skillTitle || ev.skillTitle || '';
   let cursor = 0;
-  const t0 = Date.now();
+  // 从历史恢复时用真实的开始时间，别把已跑的时间清零
+  const t0 = started && started.startedAt ? started.startedAt : Date.now();
   const lines = [];
 
   const paint = () => {
@@ -1898,7 +1913,12 @@ async function runCardLive(card, ev, started) {
       st = null;
     }
     if (!st || !st.ok) {
-      setTimeout(poll, 2000);
+      // 服务重启过 / 记录已清理：停止轮询，给个明确交代
+      card.className = 'run-card';
+      card.innerHTML =
+        '<div class="rc-head"><span class="rc-tag">已结束</span>' +
+        '<span class="rc-title">' + esc(title) + ' · ' + esc(label) + '</span></div>' +
+        '<div class="rc-note">这次运行的记录已不在了（可能服务重启过）。结果请看「内容产出」里的最新文件。</div>';
       return;
     }
     cursor = st.cursor || cursor;
@@ -2517,27 +2537,28 @@ function addConfigProposal(refs, ev) {
     // 只有显式声明 noRunCard 的技能（参数全在对话里定）才隐藏运行区；
     // 其余技能（周报有配置、备货没配置）都保留
     const hideRun = Boolean(skill.noRunCard);
-    const hideRun2 = Boolean(skill.configOnly);
-    const runHtml = cmds.length && !hideRun && !hideRun2
+    const runHtml = cmds.length && !hideRun
       ? (hasCfg
           ? '<div class="skill-run" data-runbox><div class="sr-loading">正在读取配置…</div></div>'
           : '<div class="skill-run" data-runbox><div class="sr-line">' +
             '<span class="sr-v">这个技能不用配置，直接跑；结果会存到工作区。</span>' +
             '<button class="btn small primary" type="button" data-quickrun>运行</button></div>' +
             '<div class="run-panel hidden" data-runpanel><button type="button" data-gorun hidden></button><div data-runresult></div></div></div>') +
-        '<details class="skill-adv"><summary>高级：单独运行命令</summary><div class="run-list">' +
-        cmds
-          .map((c, i) => {
-            const need = Array.isArray(c.params) && c.params.length > 0;
-            return (
-              '<div class="run-item"><div class="run-main"><b>' + esc(c.label) + '</b>' +
-              (c.desc ? '<div class="run-desc">' + esc(c.desc) + '</div>' : '') +
-              '</div><button class="btn small ghost" type="button" data-run="' + i + '">' +
-              (need ? '填参数' : '运行') + '</button></div>'
-            );
-          })
-          .join('') +
-        '</div><div class="run-panel hidden" data-runpanel></div></details>'
+        (skill.configOnly
+          ? ''
+          : '<details class="skill-adv"><summary>高级：单独运行命令</summary><div class="run-list">' +
+            cmds
+              .map((c, i) => {
+                const need = Array.isArray(c.params) && c.params.length > 0;
+                return (
+                  '<div class="run-item"><div class="run-main"><b>' + esc(c.label) + '</b>' +
+                  (c.desc ? '<div class="run-desc">' + esc(c.desc) + '</div>' : '') +
+                  '</div><button class="btn small ghost" type="button" data-run="' + i + '">' +
+                  (need ? '填参数' : '运行') + '</button></div>'
+                );
+              })
+              .join('') +
+            '</div><div class="run-panel hidden" data-runpanel></div></details>')
       : '';
 
     const fieldsHtml = fields.length
@@ -2677,54 +2698,38 @@ function addConfigProposal(refs, ev) {
       (p) => p.enabled !== false && !Number(p.unit_cost) && !Number(p.first_leg) && !Number(p.fba_fee)
     );
 
-    // 配置型技能（周报/备货这类）：这里只改配置，运行统一从对话发起
-    if (skill.configOnly) {
-      box.innerHTML =
-        '<div class="sr-line"><span class="sr-k">产品管理</span>' +
-        '<span class="sr-v">' + (stores.length ? esc(stores.join(' / ')) : '还没登记店铺') + '</span>' +
-        '<button class="btn small ghost" type="button" data-productcfg>管理</button></div>' +
-        '<div class="sr-line"><span class="sr-k">纳入周报的产品</span><span class="sr-v sr-chips">' +
-        products
-          .map(
-            (p) =>
-              '<label class="sr-chip"><input type="checkbox" data-spu="' + esc(p.spu) + '"' +
-              (p.enabled !== false ? ' checked' : '') + '> ' + esc(p.spu) + '</label>'
-          )
-          .join('') +
-        '</span><span class="sr-count" data-count></span></div>' +
-        (costMissing.length
-          ? '<div class="sr-warn">⚠ ' + esc(costMissing.map((p) => p.spu).join('、')) +
-            ' 成本四项未填，利润率不可信 <button class="btn small ghost" type="button" data-productcfg>去填</button></div>'
-          : '') +
-        '<div class="sr-tip">这里只保存配置。要出报告，在对话里跟员工说「跑上周周报」。</div>' +
-        '<div class="sr-actions"><button class="btn primary" type="button" data-saveonly>保存配置</button></div>';
-    } else {
-      box.innerHTML =
-        '<div class="sr-line"><span class="sr-k">产品管理</span>' +
-        '<span class="sr-v">' + (stores.length ? esc(stores.join(' / ')) : '还没登记店铺') + '</span>' +
-        '<button class="btn small ghost" type="button" data-productcfg>管理</button></div>' +
-        '<div class="sr-line"><span class="sr-k">跑哪些产品</span><span class="sr-v sr-chips">' +
-        products
-          .map(
-            (p) =>
-              '<label class="sr-chip"><input type="checkbox" data-spu="' + esc(p.spu) + '"' +
-              (p.enabled !== false ? ' checked' : '') + '> ' + esc(p.spu) + '</label>'
-          )
-          .join('') +
-        '</span><span class="sr-count" data-count></span></div>' +
-        '<div class="sr-line"><span class="sr-k">周区间</span><span class="sr-v sr-week">' +
-        '<input type="date" class="sr-date" data-week value="' + lastMondayISO() + '">' +
-        '<span class="sr-hint">将跑 <b data-week-hint>' + esc(weekRangeOf(lastMondayISO())) + '</b></span>' +
-        '</span></div>' +
-        '<div class="sr-tip">选哪一天都按它所在那一周算（周一到周日）；不改默认上一整周，跨周后自动跟着变。</div>' +
-        (costMissing.length
-          ? '<div class="sr-warn">⚠ ' + esc(costMissing.map((p) => p.spu).join('、')) +
-            ' 成本四项未填，利润率不可信 <button class="btn small ghost" type="button" data-productcfg>去填</button></div>'
-          : '') +
-        '<div class="sr-actions"><button class="btn primary" type="button" data-saverun>保存并运行</button>' +
-        '<button class="btn ghost" type="button" data-saveonly>只保存</button></div>' +
-        '<div class="run-panel hidden" data-runpanel><button type="button" data-gorun hidden></button><div data-runresult></div></div>'
-    }
+    // 产品配置全部保留（店铺/产品勾选/周区间/成本提示）；
+    // 配置型技能（周报）只是不在这里「运行」——运行统一从对话发起。
+    box.innerHTML =
+      '<div class="sr-line"><span class="sr-k">产品管理</span>' +
+      '<span class="sr-v">' + (stores.length ? esc(stores.join(' / ')) : '还没登记店铺') + '</span>' +
+      '<button class="btn small ghost" type="button" data-productcfg>管理</button></div>' +
+      '<div class="sr-line"><span class="sr-k">跑哪些产品</span><span class="sr-v sr-chips">' +
+      products
+        .map(
+          (p) =>
+            '<label class="sr-chip"><input type="checkbox" data-spu="' + esc(p.spu) + '"' +
+            (p.enabled !== false ? ' checked' : '') + '> ' + esc(p.spu) + '</label>'
+        )
+        .join('') +
+      '</span><span class="sr-count" data-count></span></div>' +
+      (skill.configOnly
+        ? ''
+        : '<div class="sr-line"><span class="sr-k">周区间</span><span class="sr-v sr-week">' +
+          '<input type="date" class="sr-date" data-week value="' + lastMondayISO() + '">' +
+          '<span class="sr-hint">将跑 <b data-week-hint>' + esc(weekRangeOf(lastMondayISO())) + '</b></span>' +
+          '</span></div>' +
+          '<div class="sr-tip">选哪一天都按它所在那一周算（周一到周日）；不改默认上一整周，跨周后自动跟着变。</div>') +
+      (costMissing.length
+        ? '<div class="sr-warn">⚠ ' + esc(costMissing.map((p) => p.spu).join('、')) +
+          ' 成本四项未填，利润率不可信 <button class="btn small ghost" type="button" data-productcfg>去填</button></div>'
+        : '') +
+      (skill.configOnly
+        ? '<div class="sr-actions"><button class="btn primary" type="button" data-saveonly>保存配置</button></div>' +
+          '<div class="sr-tip">这里只保存「跑哪些产品」。周区间和运行都在对话里说，例如「跑上周周报 11-24 到 11-30」。</div>'
+        : '<div class="sr-actions"><button class="btn primary" type="button" data-saverun>保存并运行</button>' +
+          '<button class="btn ghost" type="button" data-saveonly>只保存</button></div>' +
+          '<div class="run-panel hidden" data-runpanel><button type="button" data-gorun hidden></button><div data-runresult></div></div>');
 
     box.querySelectorAll('[data-productcfg]').forEach((b) =>
       b.addEventListener('click', () => openProductConfig(skill))

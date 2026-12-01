@@ -382,6 +382,8 @@ const spusCache = new Map(); // 按店铺列 SPU 的缓存（10 分钟）
           index = record.index;
           params = record.params || {};
           label = record.label || '';
+          // 关键：从确认卡里拿到发起它的会话，否则运行卡和结果卡都没地方写
+          if (!body.sessionId && record.sessionId) body.sessionId = record.sessionId;
         }
         const skill = skillById(skillId);
         if (!skill) {
@@ -398,9 +400,30 @@ const spusCache = new Map(); // 按店铺列 SPU 的缓存（10 分钟）
           });
           return true;
         }
+        // 锁可能是上次中断留下的（没有对应的运行记录）→ 自愈，而不是一直拒绝
         if (busy.has('run:' + skill.id)) {
-          sendJson(res, 409, { ok: false, error: '这个技能正在运行，等它跑完' });
-          return true;
+          try {
+            runs.reapStale();
+          } catch {
+            /* 忽略 */
+          }
+          let alive = false;
+          try {
+            for (const r of runs.runs.values()) {
+              if (r.skillId === skill.id && r.status === 'running') {
+                alive = true;
+                break;
+              }
+            }
+          } catch {
+            alive = true;
+          }
+          if (alive) {
+            sendJson(res, 409, { ok: false, error: '这个技能正在运行，等它跑完' });
+            return true;
+          }
+          busy.delete('run:' + skill.id);
+          console.warn('[runs] 清掉残留的运行锁：' + skill.id);
         }
         const need = Array.isArray(skill.meta && skill.meta.requiresEnv) ? skill.meta.requiresEnv : [];
         if (need.length) {
@@ -426,6 +449,61 @@ const spusCache = new Map(); // 按店铺列 SPU 的缓存（10 分钟）
           sessionId: body.sessionId || null,
           label,
         });
+        // 开始就在会话里落一条「运行中」卡：关掉页面再回来，卡片和进度都还在
+        let runMsgTs = null;
+        if (body.sessionId) {
+          try {
+            const s0 = store.getSession(String(body.sessionId));
+            if (s0) {
+              s0.messages = Array.isArray(s0.messages) ? s0.messages : [];
+              runMsgTs = Date.now();
+              const runCardObj = {
+                kind: 'run',
+                runId: started.id,
+                skillId: skill.id,
+                skillTitle: skill.title || skill.id,
+                label,
+                startedAt: Date.now(),
+                done: false,
+              };
+              s0.messages.push({
+                role: 'assistant',
+                text: '',
+                ts: runMsgTs,
+                card: runCardObj,
+              });
+              // 前端渲染的是 ui，不是 messages —— 两个都要写，否则看不到卡片
+              s0.ui = Array.isArray(s0.ui) ? s0.ui : [];
+              s0.ui.push({
+                id: 'm-' + Math.random().toString(16).slice(2, 14),
+                role: 'assistant',
+                text: '',
+                files: [],
+                createdAt: runMsgTs,
+                card: runCardObj,
+              });
+              if (false) s0.messages.push({
+                role: 'assistant',
+                text: '',
+                ts: runMsgTs,
+                card: {
+                  kind: 'run',
+                  runId: started.id,
+                  skillId: skill.id,
+                  skillTitle: skill.title || skill.id,
+                  label,
+                  startedAt: Date.now(),
+                  done: false,
+                },
+              });
+              s0.updatedAt = runMsgTs;
+              store.saveSession(s0);
+            }
+          } catch (err) {
+            console.warn('[runs] 写运行卡片失败：' + (err && err.message));
+          }
+        }
+
         // 跑完把结果卡写进会话：关掉页面再回来也看得到
         const startedRun = runs.get(started.id);
         if (startedRun && body.sessionId) {
@@ -434,7 +512,7 @@ const spusCache = new Map(); // 按店铺列 SPU 的缓存（10 分钟）
               const s = store.getSession(String(body.sessionId));
               if (!s) return;
               s.messages = Array.isArray(s.messages) ? s.messages : [];
-              s.messages.push({
+              const resultCard = {
                 role: 'assistant',
                 text: '',
                 ts: Date.now(),
@@ -446,8 +524,30 @@ const spusCache = new Map(); // 按店铺列 SPU 的缓存（10 分钟）
                   ms: (run.finishedAt || Date.now()) - run.startedAt,
                   error: run.error || null,
                   files: (run.files || []).map(toFileRef),
+                  kind: 'result',
+                  runId: run.id,
                 },
-              });
+              };
+              const idx = runMsgTs ? s.messages.findIndex((m) => m.ts === runMsgTs) : -1;
+              if (idx >= 0) {
+                resultCard.ts = runMsgTs;
+                s.messages[idx] = resultCard;
+              } else {
+                s.messages.push(resultCard);
+              }
+              // ui 同步更新
+              s.ui = Array.isArray(s.ui) ? s.ui : [];
+              const uidx = runMsgTs ? s.ui.findIndex((m) => m.createdAt === runMsgTs) : -1;
+              const uiResult = {
+                id: 'm-' + Math.random().toString(16).slice(2, 14),
+                role: 'assistant',
+                text: '',
+                files: [],
+                createdAt: runMsgTs || Date.now(),
+                card: resultCard.card,
+              };
+              if (uidx >= 0) s.ui[uidx] = uiResult;
+              else s.ui.push(uiResult);
               s.updatedAt = Date.now();
               store.saveSession(s);
             } catch (err) {

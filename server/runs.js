@@ -90,6 +90,7 @@ function start({ skill, index, params, workspace, dataDir, sessionId, label }) {
     onData: (text, stream) => {
       const chunk = String(text || '');
       if (!chunk) return;
+      run.lastOutputAt = Date.now();
       for (const line of chunk.split(/\r?\n/)) {
         if (line.trim()) push(run, { t: 'out', text: line.slice(0, 2000), stream: stream || 'stdout' });
       }
@@ -123,7 +124,80 @@ function start({ skill, index, params, workspace, dataDir, sessionId, label }) {
       prune();
     });
 
+  // 看门狗：超过 idleMs 没有任何输出 → 判定超时并杀掉子进程，
+  // 否则这条 run 会一直占着“正在运行”的锁，用户点确认卡永远被拒。
+  const idleMs =
+    Number((skill.meta && skill.meta.commands && skill.meta.commands[index] && skill.meta.commands[index].timeoutMs)) ||
+    30 * 60 * 1000;
+  run.lastOutputAt = Date.now();
+  const watchdog = setInterval(() => {
+    if (run.status !== 'running') {
+      clearInterval(watchdog);
+      return;
+    }
+    const idle = Date.now() - (run.lastOutputAt || run.startedAt);
+    if (idle < idleMs + 5000) return;
+    clearInterval(watchdog);
+    run.status = 'error';
+    run.error = '超过 ' + Math.round(idle / 60000) + ' 分钟没有输出，已判定超时（可以重新运行）';
+    run.finishedAt = Date.now();
+    if (run.child && run.child.pid) {
+      try {
+        require('child_process').execFile('taskkill', ['/pid', String(run.child.pid), '/t', '/f']);
+      } catch {
+        /* 忽略 */
+      }
+    }
+    if (typeof run.onFinish === 'function') {
+      try {
+        run.onFinish(run);
+      } catch {
+        /* 忽略 */
+      }
+    }
+    prune();
+  }, 15000);
+  if (watchdog.unref) watchdog.unref();
+
   return { id, skillId: skill.id, index };
+}
+
+/**
+ * 清理「假运行」：run 状态还是 running，但子进程早就没了。
+ * 这种会让技能一直回“正在运行”，用户永远点不进去。
+ */
+function reapStale() {
+  let n = 0;
+  for (const run of runs.values()) {
+    if (run.status !== 'running') continue;
+    const pid = run.child && run.child.pid;
+    let alive = false;
+    if (pid) {
+      try {
+        process.kill(pid, 0);
+        alive = true;
+      } catch {
+        alive = false;
+      }
+    }
+    // 没拿到 pid（脚本根本没起来）且已经过去 90 秒 → 判定假运行
+    const age = Date.now() - (run.startedAt || 0);
+    if (!alive && age > 90 * 1000) {
+      run.status = 'error';
+      run.error = '这次运行没有对应的进程在跑（可能被中断），已自动释放';
+      run.finishedAt = Date.now();
+      if (typeof run.onFinish === 'function') {
+        try {
+          run.onFinish(run);
+        } catch {
+          /* 忽略 */
+        }
+      }
+      n += 1;
+    }
+  }
+  if (n) console.warn('[runs] 释放了 ' + n + ' 个假运行');
+  return n;
 }
 
 function get(id) {
@@ -181,4 +255,4 @@ function markStale() {
   }
 }
 
-module.exports = { start, get, cancel, state, markStale, runs };
+module.exports = { start, get, cancel, state, markStale, reapStale, runs };
