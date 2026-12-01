@@ -2517,7 +2517,8 @@ function addConfigProposal(refs, ev) {
     // 只有显式声明 noRunCard 的技能（参数全在对话里定）才隐藏运行区；
     // 其余技能（周报有配置、备货没配置）都保留
     const hideRun = Boolean(skill.noRunCard);
-    const runHtml = cmds.length && !hideRun
+    const hideRun2 = Boolean(skill.configOnly);
+    const runHtml = cmds.length && !hideRun && !hideRun2
       ? (hasCfg
           ? '<div class="skill-run" data-runbox><div class="sr-loading">正在读取配置…</div></div>'
           : '<div class="skill-run" data-runbox><div class="sr-line">' +
@@ -2676,31 +2677,54 @@ function addConfigProposal(refs, ev) {
       (p) => p.enabled !== false && !Number(p.unit_cost) && !Number(p.first_leg) && !Number(p.fba_fee)
     );
 
-    box.innerHTML =
-      '<div class="sr-line"><span class="sr-k">产品管理</span>' +
-      '<span class="sr-v">' + (stores.length ? esc(stores.join(' / ')) : '还没登记店铺') + '</span>' +
-      '<button class="btn small ghost" type="button" data-productcfg>管理</button></div>' +
-      '<div class="sr-line"><span class="sr-k">跑哪些产品</span><span class="sr-v sr-chips">' +
-      products
-        .map(
-          (p) =>
-            '<label class="sr-chip"><input type="checkbox" data-spu="' + esc(p.spu) + '"' +
-            (p.enabled !== false ? ' checked' : '') + '> ' + esc(p.spu) + '</label>'
-        )
-        .join('') +
-      '</span><span class="sr-count" data-count></span></div>' +
-      '<div class="sr-line"><span class="sr-k">周区间</span><span class="sr-v sr-week">' +
-      '<input type="date" class="sr-date" data-week value="' + lastMondayISO() + '">' +
-      '<span class="sr-hint">将跑 <b data-week-hint>' + esc(weekRangeOf(lastMondayISO())) + '</b></span>' +
-      '</span></div>' +
-      '<div class="sr-tip">选哪一天都按它所在那一周算（周一到周日）；不改默认上一整周，跨周后自动跟着变。</div>' +
-      (costMissing.length
-        ? '<div class="sr-warn">⚠ ' + esc(costMissing.map((p) => p.spu).join('、')) +
-          ' 成本四项未填，利润率不可信 <button class="btn small ghost" type="button" data-productcfg>去填</button></div>'
-        : '') +
-      '<div class="sr-actions"><button class="btn primary" type="button" data-saverun>保存并运行</button>' +
-      '<button class="btn ghost" type="button" data-saveonly>只保存</button></div>' +
-      '<div class="run-panel hidden" data-runpanel><button type="button" data-gorun hidden></button><div data-runresult></div></div>';
+    // 配置型技能（周报/备货这类）：这里只改配置，运行统一从对话发起
+    if (skill.configOnly) {
+      box.innerHTML =
+        '<div class="sr-line"><span class="sr-k">产品管理</span>' +
+        '<span class="sr-v">' + (stores.length ? esc(stores.join(' / ')) : '还没登记店铺') + '</span>' +
+        '<button class="btn small ghost" type="button" data-productcfg>管理</button></div>' +
+        '<div class="sr-line"><span class="sr-k">纳入周报的产品</span><span class="sr-v sr-chips">' +
+        products
+          .map(
+            (p) =>
+              '<label class="sr-chip"><input type="checkbox" data-spu="' + esc(p.spu) + '"' +
+              (p.enabled !== false ? ' checked' : '') + '> ' + esc(p.spu) + '</label>'
+          )
+          .join('') +
+        '</span><span class="sr-count" data-count></span></div>' +
+        (costMissing.length
+          ? '<div class="sr-warn">⚠ ' + esc(costMissing.map((p) => p.spu).join('、')) +
+            ' 成本四项未填，利润率不可信 <button class="btn small ghost" type="button" data-productcfg>去填</button></div>'
+          : '') +
+        '<div class="sr-tip">这里只保存配置。要出报告，在对话里跟员工说「跑上周周报」。</div>' +
+        '<div class="sr-actions"><button class="btn primary" type="button" data-saveonly>保存配置</button></div>';
+    } else {
+      box.innerHTML =
+        '<div class="sr-line"><span class="sr-k">产品管理</span>' +
+        '<span class="sr-v">' + (stores.length ? esc(stores.join(' / ')) : '还没登记店铺') + '</span>' +
+        '<button class="btn small ghost" type="button" data-productcfg>管理</button></div>' +
+        '<div class="sr-line"><span class="sr-k">跑哪些产品</span><span class="sr-v sr-chips">' +
+        products
+          .map(
+            (p) =>
+              '<label class="sr-chip"><input type="checkbox" data-spu="' + esc(p.spu) + '"' +
+              (p.enabled !== false ? ' checked' : '') + '> ' + esc(p.spu) + '</label>'
+          )
+          .join('') +
+        '</span><span class="sr-count" data-count></span></div>' +
+        '<div class="sr-line"><span class="sr-k">周区间</span><span class="sr-v sr-week">' +
+        '<input type="date" class="sr-date" data-week value="' + lastMondayISO() + '">' +
+        '<span class="sr-hint">将跑 <b data-week-hint>' + esc(weekRangeOf(lastMondayISO())) + '</b></span>' +
+        '</span></div>' +
+        '<div class="sr-tip">选哪一天都按它所在那一周算（周一到周日）；不改默认上一整周，跨周后自动跟着变。</div>' +
+        (costMissing.length
+          ? '<div class="sr-warn">⚠ ' + esc(costMissing.map((p) => p.spu).join('、')) +
+            ' 成本四项未填，利润率不可信 <button class="btn small ghost" type="button" data-productcfg>去填</button></div>'
+          : '') +
+        '<div class="sr-actions"><button class="btn primary" type="button" data-saverun>保存并运行</button>' +
+        '<button class="btn ghost" type="button" data-saveonly>只保存</button></div>' +
+        '<div class="run-panel hidden" data-runpanel><button type="button" data-gorun hidden></button><div data-runresult></div></div>'
+    }
 
     box.querySelectorAll('[data-productcfg]').forEach((b) =>
       b.addEventListener('click', () => openProductConfig(skill))
@@ -2756,7 +2780,8 @@ function addConfigProposal(refs, ev) {
       return picked.size;
     };
 
-    box.querySelector('[data-saveonly]').addEventListener('click', async (e) => {
+    const saveOnlyBtn = box.querySelector('[data-saveonly]');
+    if (saveOnlyBtn) saveOnlyBtn.addEventListener('click', async (e) => {
       const btn = e.currentTarget;
       btn.disabled = true;
       btn.textContent = '保存中…';
@@ -2770,7 +2795,8 @@ function addConfigProposal(refs, ev) {
       }
     });
 
-    box.querySelector('[data-saverun]').addEventListener('click', async (e) => {
+    const saveRunBtn = box.querySelector('[data-saverun]');
+    if (saveRunBtn) saveRunBtn.addEventListener('click', async (e) => {
       const btn = e.currentTarget;
       btn.disabled = true;
       btn.textContent = '保存中…';
