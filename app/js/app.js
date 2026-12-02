@@ -1462,6 +1462,8 @@ function renderSessions() {
       renderSessions();
       closeSidebar();
       scrollToBottom(true);
+      // 这个对话可能还在后台生成：立刻问一次，显示“正在生成”并接上进度
+      pollChatWatch();
     } catch (err) {
       toast(err.message || '加载失败', true);
     }
@@ -4494,7 +4496,8 @@ if (skillPickBtn) {
     window.__watchTicks = (window.__watchTicks || 0) + 1;
     let running = [];
     try {
-      const data = await (await fetch('/api/chat/active')).json();
+      const sidQ = state.session ? encodeURIComponent(state.session.id) : '';
+      const data = await (await fetch('/api/chat/active?sessionId=' + sidQ)).json();
       running = data.running || [];
 
       // 当前对话正在后台跑 → 提示条
@@ -4512,6 +4515,23 @@ if (skillPickBtn) {
         } else if (!mine) {
           bar.classList.add('hidden');
         }
+      }
+
+      // 生成中的占位提示：切回来立刻能看到“正在生成”，生成完随 openSession 刷新消失
+      const hint = document.getElementById('generatingHint');
+      if (mine && state.view === 'chat') {
+        const secs = Math.max(1, Math.round((Date.now() - mine.startedAt) / 1000));
+        let el = hint;
+        if (!el) {
+          el = document.createElement('div');
+          el.id = 'generatingHint';
+          el.className = 'generating-hint';
+          const box = document.getElementById('messages');
+          if (box) box.append(el);
+        }
+        el.textContent = '正在生成…' + (mine.preview ? ' ' + mine.preview.slice(-30) : '') + ' · ' + secs + ' 秒';
+      } else if (hint) {
+        hint.remove();
       }
 
       // 后台跑完了 → 清小圈；正开着它就刷新消息

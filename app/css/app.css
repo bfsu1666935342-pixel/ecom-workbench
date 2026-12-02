@@ -1961,3 +1961,6 @@ input[type="password"]::-webkit-credentials-auto-fill-button {
 [data-theme="dark"] .kb-empty-cats span { background: var(--surface); color: var(--ink-2); }
 
 [data-theme="dark"] .kb-form { background: #141416; }
+
+/* 生成中的占位提示 */
+.generating-hint{font-size:12px;color:#8b9099;padding:6px 4px 2px;font-style:italic}
