@@ -387,16 +387,15 @@ async function runTurn(opts) {
         onDelta: (d) => {
           uiAssistant.text += d;
           emit({ t: 'text', d });
-          // 节流落库：切走再回来的人能看到已生成的部分
+          // 节流落库：切走再回来的人能看到已生成的部分。
+          // 注意：要保存内存里的 session（它持有最新 uiAssistant 引用），
+          // 不能用 store.getSession 另读一份，那会把旧快照盖回磁盘。
           const now = Date.now();
           if (now - lastPersistAt > 1500) {
             lastPersistAt = now;
             try {
-              const s0 = store.getSession(session.id);
-              if (s0) {
-                s0.updatedAt = now;
-                store.saveSession(s0);
-              }
+              session.updatedAt = now;
+              store.saveSession(session);
             } catch {
               /* 忽略 */
             }
