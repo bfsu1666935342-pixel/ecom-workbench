@@ -326,6 +326,7 @@ async function runTurn(opts) {
           index: ev.index,
           label: ev.label,
           reason: ev.reason,
+          params: ev.params || null,
           timeoutSec: ev.timeoutSec || null,
         };
       }

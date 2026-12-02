@@ -271,13 +271,21 @@ function toolDefs(opts = {}) {
         description:
           '发起运行一个「工具型技能」的命令（例如生成周报、生成备货表）。' +
           '调用后不会立刻执行：会向用户弹一张确认卡，用户点「确认运行」才真正开始，' +
-          '跑完结果卡会出现在对话里。调用前先确认用户要的周/参数，不要连着调两次。',
+          '跑完结果卡会出现在对话里。调用前先确认用户要的周/参数，不要连着调两次。' +
+          '用户明确指定了参数时才传 params（键值对，键名用 load_skill 看到的参数 key）；' +
+          '用户没指定就留空，让脚本用默认值（例如只说“跑上周”就不用传 week）。',
         parameters: {
           type: 'object',
           properties: {
             skillId: { type: 'string', description: '技能 id，例如 amazon-weekly-report' },
             index: { type: 'number', description: '命令序号，从 0 开始（第 1 个命令是 0）' },
             reason: { type: 'string', description: '一句话说明这次为什么要跑，会显示在确认卡上' },
+            params: {
+              type: 'object',
+              description:
+                '要传给命令的参数，键值对。只有用户明确指定了才传。' +
+                '例如周报跑某周用 {"week": "2026-11-23"}（week 是目标周的周一，YYYY-MM-DD）。',
+            },
           },
           required: ['skillId', 'index'],
         },
@@ -547,6 +555,7 @@ class ToolRunner {
     }
     const cmd = cmds[index];
     const reason = String(args.reason || '').trim();
+    const params = args.params && typeof args.params === 'object' ? args.params : {};
     const record = confirmations.create({
       kind: 'run_skill',
       skillId: skill.id,
@@ -554,6 +563,7 @@ class ToolRunner {
       index,
       label: cmd.label || '运行',
       reason,
+      params,
       sessionId: this.sessionId || null,
     });
     this.emit({
@@ -565,6 +575,7 @@ class ToolRunner {
       index,
       label: record.label,
       reason,
+      params,
       timeoutSec: Math.round((cmd.timeoutMs || 0) / 1000) || null,
     });
     return {
@@ -604,8 +615,12 @@ const cmds = skill.meta && Array.isArray(skill.meta.commands) ? skill.meta.comma
       ? '\n\n## 这个技能的「直接运行」按钮\n用户在工作台里点按钮执行，你只引用按钮名字，不要贴命令行：\n' +
         cmds
           .map((c) => {
-            const need = Array.isArray(c.params) ? c.params.filter((p) => p && p.required).map((p) => p.label || p.key) : [];
-            return '- ' + (c.label || '运行') + (need.length ? '（需要填：' + need.join('、') + '）' : '') + (c.desc ? ' —— ' + c.desc : '');
+            const ps = Array.isArray(c.params) ? c.params.filter((p) => p && p.key) : [];
+            const need = ps.filter((p) => p.required).map((p) => p.label || p.key).join('、');
+            const keys = ps.length
+              ? '（参数 key：' + ps.map((p) => p.key + (p.required ? '*必填' : '') + '=' + (p.placeholder || '')).join('，') + '）'
+              : '';
+            return '- ' + (c.label || '运行') + (need ? '（需要填：' + need + '）' : '') + keys + (c.desc ? ' —— ' + c.desc : '');
           })
           .join('\n')
       : '';

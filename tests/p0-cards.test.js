@@ -64,6 +64,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     index: 0,
     label: '① 校验并导出 Listing Excel',
     reason: '集成测试',
+    params: { input: 'p0-nonexistent.json' },
     sessionId: session.id,
   });
   session.ui.push({
@@ -116,6 +117,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check('同一张卡就地变成结果卡', Boolean(resultMsg && resultMsg.card.kind === 'result'), JSON.stringify(resultMsg && resultMsg.card));
   check('ui 条数仍是 1', s2.ui.length === 1, 'ui.length=' + s2.ui.length);
   check('不再有 session.messages 字段', !('messages' in s2), JSON.stringify(Object.keys(s2)));
+
+  // 6) params 从确认记录一路传到脚本（脚本报错里应出现我们传的 input 路径）
+  const output = (st.lines || []).map((l) => l.text).join('\n');
+  check('params 传到了脚本', output.includes('p0-nonexistent.json'), output.slice(-200));
 
   srv.close();
   const failed = results.filter((r) => !r.ok).length;
