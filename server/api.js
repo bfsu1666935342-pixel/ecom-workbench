@@ -1091,7 +1091,8 @@ const spusCache = new Map(); // 按店铺列 SPU 的缓存（10 分钟）
     if (pathname === '/api/export' && req.method === 'GET') {
       const all = [];
       for (const s of store.listSessions()) {
-        const full = store.getSession(s.id);
+        // 导出是只读批量操作：读磁盘快照，不把每个会话都塞进常驻缓存
+        const full = store.readSessionFresh ? store.readSessionFresh(s.id) : store.getSession(s.id);
         if (full) all.push({ title: full.title, skillId: full.skillId, createdAt: full.createdAt, updatedAt: full.updatedAt, messages: full.ui });
       }
       res.writeHead(200, {

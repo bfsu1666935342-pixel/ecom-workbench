@@ -11,6 +11,9 @@ class Store {
     this.sessionDir = path.join(this.dataDir, 'sessions');
     this.uploadDir = path.join(this.dataDir, 'uploads');
     this.workspace = path.join(root, 'workspace');
+    // 会话在进程内只保留一份对象：所有读写都拿同一个引用，
+    // 避免「各自读一份 → 整份写回 → 最后写的人覆盖别人的修改」。
+    this.cache = new Map();
     for (const dir of [this.dataDir, this.sessionDir, this.uploadDir, this.workspace]) ensureDir(dir);
   }
 
@@ -18,7 +21,7 @@ class Store {
 
   newSession(skillId = null) {
     const now = Date.now();
-    return {
+    const session = {
       id: 's-' + uid(),
       title: '新对话',
       skillId: skillId || null,
@@ -30,6 +33,9 @@ class Store {
       ui: [],
       usage: { input: 0, output: 0, cached: 0 },
     };
+    // 新建的也进缓存，保证后续 getSession 拿到的是同一个对象
+    this.cache.set(session.id, session);
+    return session;
   }
 
   listSessions() {
@@ -66,17 +72,29 @@ class Store {
 
   getSession(id) {
     if (!/^s-[a-f0-9]+$/.test(String(id || ''))) return null;
-    return readJson(path.join(this.sessionDir, id + '.json'));
+    const key = String(id);
+    if (this.cache.has(key)) return this.cache.get(key);
+    const session = readJson(path.join(this.sessionDir, key + '.json'));
+    if (session) this.cache.set(key, session);
+    return session;
+  }
+
+  /** 只读一份磁盘快照，不进缓存（批量导出用，避免把全部会话都常驻内存） */
+  readSessionFresh(id) {
+    if (!/^s-[a-f0-9]+$/.test(String(id || ''))) return null;
+    return readJson(path.join(this.sessionDir, String(id) + '.json'));
   }
 
   saveSession(session) {
     session.updatedAt = Date.now();
+    this.cache.set(session.id, session);
     atomicWrite(path.join(this.sessionDir, session.id + '.json'), JSON.stringify(session, null, 2));
     return session;
   }
 
   deleteSession(id) {
     if (!/^s-[a-f0-9]+$/.test(String(id || ''))) return false;
+    this.cache.delete(String(id));
     try {
       fs.unlinkSync(path.join(this.sessionDir, id + '.json'));
       return true;
