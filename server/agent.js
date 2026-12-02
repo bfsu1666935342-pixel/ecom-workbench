@@ -353,6 +353,14 @@ async function runTurn(opts) {
   };
   const usageTotal = { input: 0, output: 0, cached: 0 };
   let finished = false;
+  let lastPersistAt = 0;
+
+  // 先把用户消息和助手占位落库：切走再回来（哪怕还在生成）也能看到这条对话。
+  // uiAssistant 是同一引用，后面边生成边改它，saveSession 会带上最新内容。
+  session.ui = Array.isArray(session.ui) ? session.ui : [];
+  session.ui.push(userUi, uiAssistant);
+  session.updatedAt = Date.now();
+  store.saveSession(session);
 
   emit({
     t: 'session',
@@ -379,6 +387,20 @@ async function runTurn(opts) {
         onDelta: (d) => {
           uiAssistant.text += d;
           emit({ t: 'text', d });
+          // 节流落库：切走再回来的人能看到已生成的部分
+          const now = Date.now();
+          if (now - lastPersistAt > 1500) {
+            lastPersistAt = now;
+            try {
+              const s0 = store.getSession(session.id);
+              if (s0) {
+                s0.updatedAt = now;
+                store.saveSession(s0);
+              }
+            } catch {
+              /* 忽略 */
+            }
+          }
         },
         onReasoning: (d) => {
           uiAssistant.reasoning += d;
@@ -488,7 +510,13 @@ async function runTurn(opts) {
   }
 
   session.api.push(...newApi);
-  session.ui.push(...newUi, uiAssistant);
+  // 用户消息和助手占位已在回合开始落库，这里只就地更新助手，避免重复
+  const uiIdx = session.ui.findIndex((m) => m.id === uiAssistant.id);
+  if (uiIdx >= 0) {
+    session.ui[uiIdx] = uiAssistant;
+  } else {
+    session.ui.push(userUi, uiAssistant);
+  }
   session.usage.input += usageTotal.input;
   session.usage.output += usageTotal.output;
   session.usage.cached += usageTotal.cached;
