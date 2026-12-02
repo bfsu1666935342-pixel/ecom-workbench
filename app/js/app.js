@@ -1956,25 +1956,7 @@ async function runCardLive(card, ev, started) {
     if (document.hidden) {
       notifyDone(title + (ok ? ' 跑完了' : ' 没跑成'), (files[0] && files[0].name) || label);
     }
-
-    // 落到会话历史里，刷新后还在
-    if (state.session && state.session.id) {
-      fetch('/api/session/message', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sessionId: state.session.id,
-          message: {
-            role: 'assistant',
-            text: '',
-            card: payload,
-          },
-        }),
-      }).catch(() => {});
-      if (Array.isArray(state.session.messages)) {
-        state.session.messages.push({ role: 'assistant', text: '', card: payload, ts: Date.now() });
-      }
-    }
+    // 结果卡由服务端 onFinish 写进会话，这里只更新当前 DOM，不再重复落库
   };
   setTimeout(poll, 1200);
 }

@@ -449,15 +449,15 @@ const spusCache = new Map(); // 按店铺列 SPU 的缓存（10 分钟）
           sessionId: body.sessionId || null,
           label,
         });
-        // 开始就在会话里落一条「运行中」卡：关掉页面再回来，卡片和进度都还在
-        let runMsgTs = null;
-        if (body.sessionId) {
+        // 统一卡片模型：确认卡 / 运行卡 / 结果卡是同一条 ui 消息，随状态演进。
+        const runSid = body.sessionId || null;
+        const runConfirmId = body.confirmId || null;
+        if (runSid) {
           try {
-            const s0 = store.getSession(String(body.sessionId));
+            const s0 = store.getSession(String(runSid));
             if (s0) {
-              s0.messages = Array.isArray(s0.messages) ? s0.messages : [];
-              runMsgTs = Date.now();
-              const runCardObj = {
+              s0.ui = Array.isArray(s0.ui) ? s0.ui : [];
+              const runCard = {
                 kind: 'run',
                 runId: started.id,
                 skillId: skill.id,
@@ -466,37 +466,23 @@ const spusCache = new Map(); // 按店铺列 SPU 的缓存（10 分钟）
                 startedAt: Date.now(),
                 done: false,
               };
-              s0.messages.push({
-                role: 'assistant',
-                text: '',
-                ts: runMsgTs,
-                card: runCardObj,
-              });
-              // 前端渲染的是 ui，不是 messages —— 两个都要写，否则看不到卡片
-              s0.ui = Array.isArray(s0.ui) ? s0.ui : [];
-              s0.ui.push({
-                id: 'm-' + Math.random().toString(16).slice(2, 14),
-                role: 'assistant',
-                text: '',
-                files: [],
-                createdAt: runMsgTs,
-                card: runCardObj,
-              });
-              if (false) s0.messages.push({
-                role: 'assistant',
-                text: '',
-                ts: runMsgTs,
-                card: {
-                  kind: 'run',
-                  runId: started.id,
-                  skillId: skill.id,
-                  skillTitle: skill.title || skill.id,
-                  label,
-                  startedAt: Date.now(),
-                  done: false,
-                },
-              });
-              s0.updatedAt = runMsgTs;
+              // 有确认卡就把那张就地变成运行卡；没有就新开一条
+              const confirmMsg = runConfirmId
+                ? s0.ui.find((m) => m.card && m.card.id === runConfirmId)
+                : null;
+              if (confirmMsg) {
+                confirmMsg.card = runCard;
+              } else {
+                s0.ui.push({
+                  id: 'm-' + Math.random().toString(16).slice(2, 14),
+                  role: 'assistant',
+                  text: '',
+                  files: [],
+                  createdAt: Date.now(),
+                  card: runCard,
+                });
+              }
+              s0.updatedAt = Date.now();
               store.saveSession(s0);
             }
           } catch (err) {
@@ -504,50 +490,38 @@ const spusCache = new Map(); // 按店铺列 SPU 的缓存（10 分钟）
           }
         }
 
-        // 跑完把结果卡写进会话：关掉页面再回来也看得到
+        // 跑完把同一条卡片就地变成结果卡
         const startedRun = runs.get(started.id);
-        if (startedRun && body.sessionId) {
+        if (startedRun && runSid) {
           startedRun.onFinish = (run) => {
             try {
-              const s = store.getSession(String(body.sessionId));
+              const s = store.getSession(String(runSid));
               if (!s) return;
-              s.messages = Array.isArray(s.messages) ? s.messages : [];
-              const resultCard = {
-                role: 'assistant',
-                text: '',
-                ts: Date.now(),
-                card: {
-                  ok: run.status === 'done',
-                  skillId: run.skillId,
-                  skillTitle: run.skillTitle,
-                  label: run.commandLabel,
-                  ms: (run.finishedAt || Date.now()) - run.startedAt,
-                  error: run.error || null,
-                  files: (run.files || []).map(toFileRef),
-                  kind: 'result',
-                  runId: run.id,
-                },
-              };
-              const idx = runMsgTs ? s.messages.findIndex((m) => m.ts === runMsgTs) : -1;
-              if (idx >= 0) {
-                resultCard.ts = runMsgTs;
-                s.messages[idx] = resultCard;
-              } else {
-                s.messages.push(resultCard);
-              }
-              // ui 同步更新
               s.ui = Array.isArray(s.ui) ? s.ui : [];
-              const uidx = runMsgTs ? s.ui.findIndex((m) => m.createdAt === runMsgTs) : -1;
-              const uiResult = {
-                id: 'm-' + Math.random().toString(16).slice(2, 14),
-                role: 'assistant',
-                text: '',
-                files: [],
-                createdAt: runMsgTs || Date.now(),
-                card: resultCard.card,
+              const resultCard = {
+                kind: 'result',
+                ok: run.status === 'done',
+                skillId: run.skillId,
+                skillTitle: run.skillTitle,
+                label: run.commandLabel,
+                ms: (run.finishedAt || Date.now()) - run.startedAt,
+                error: run.error || null,
+                files: (run.files || []).map(toFileRef),
+                runId: run.id,
               };
-              if (uidx >= 0) s.ui[uidx] = uiResult;
-              else s.ui.push(uiResult);
+              const msg = s.ui.find((m) => m.card && m.card.runId === run.id);
+              if (msg) {
+                msg.card = resultCard;
+              } else {
+                s.ui.push({
+                  id: 'm-' + Math.random().toString(16).slice(2, 14),
+                  role: 'assistant',
+                  text: '',
+                  files: [],
+                  createdAt: Date.now(),
+                  card: resultCard,
+                });
+              }
               s.updatedAt = Date.now();
               store.saveSession(s);
             } catch (err) {
@@ -609,8 +583,16 @@ const spusCache = new Map(); // 按店铺列 SPU 的缓存（10 分钟）
           sendJson(res, 400, { ok: false, error: '缺少 message' });
           return true;
         }
-        session.messages = Array.isArray(session.messages) ? session.messages : [];
-        session.messages.push(Object.assign({ ts: Date.now() }, msg));
+        // 统一写进 ui（前端渲染的那份），不再用 session.messages 这套
+        session.ui = Array.isArray(session.ui) ? session.ui : [];
+        session.ui.push({
+          id: 'm-' + Math.random().toString(16).slice(2, 14),
+          role: msg.role,
+          text: msg.text || '',
+          files: Array.isArray(msg.files) ? msg.files : [],
+          createdAt: Date.now(),
+          card: msg.card || undefined,
+        });
         session.updatedAt = Date.now();
         store.saveSession(session);
         sendJson(res, 200, { ok: true });
