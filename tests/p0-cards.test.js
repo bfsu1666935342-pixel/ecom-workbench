@@ -2,6 +2,9 @@
 /**
  * P0 集成测试：确认卡 → 运行卡 → 结果卡 在同一条会话消息里进化。
  * 直接驱动真实的 api.js（不起独立进程），用临时 data 目录隔离，不碰真实数据。
+ *
+ * 技能用临时造的 fixture，不依赖 ecom-skills 里的任何真实技能，
+ * 这样删/改真实技能不会让这个测试挂掉。
  */
 process.env.ECOM_TEST = '1';
 
@@ -19,13 +22,42 @@ const confirmations = require('../server/confirmations');
 const runs = require('../server/runs');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ecom-p0-itest-'));
+
+// --- 造一个最小技能：命令会把收到的参数打印出来，然后以 1 退出（方便测失败路径）
+const fixtureRoot = path.join(tmp, 'test-skills');
+const fixtureDir = path.join(fixtureRoot, 'fixture-cards');
+fs.mkdirSync(path.join(fixtureDir, 'scripts'), { recursive: true });
+fs.writeFileSync(path.join(fixtureDir, 'skill.json'), JSON.stringify({
+  id: 'fixture-cards',
+  title: '卡片测试技能',
+  group: '测试',
+  tagline: '测试用',
+  commands: [
+    {
+      label: '① 跑一下',
+      run: ['scripts\\probe.cmd', '--input', '{input}'],
+      desc: '测试用命令',
+      timeoutMs: 20000,
+      params: [{ key: 'input', label: '输入', required: false }],
+    },
+  ],
+}, null, 2), 'utf8');
+// 技能必须带 SKILL.md 才会被 loadSkills 加载
+fs.writeFileSync(path.join(fixtureDir, 'SKILL.md'),
+  '---\nname: fixture-cards\ndescription: 集成测试用的假技能\n---\n\n# 卡片测试技能\n\n只用来测卡片生命周期，不要给它派活。\n', 'utf8');
+fs.writeFileSync(path.join(fixtureDir, 'scripts', 'probe.js'),
+  "const a = process.argv.slice(2).join(' ');\nconsole.log('PROBE_ARGS=' + a);\nprocess.exit(1);\n", 'utf8');
+// run 的第一项必须是技能目录里的脚本文件（不能写 node）
+fs.writeFileSync(path.join(fixtureDir, 'scripts', 'probe.cmd'),
+  '@echo off\r\nnode "%~dp0probe.js" %*\r\nexit /b %errorlevel%\r\n', 'utf8');
+
 const cfg = loadConfig();
-cfg.root = tmp; // 隔离 data/workspace，技能目录仍用真实的
+cfg.root = tmp; // 隔离 data/workspace
 
 const store = new Store(cfg.root);
-const skills = loadSkills(cfg.skillsDirs);
+const skills = loadSkills([fixtureRoot].concat(cfg.skillsDirs));
 const agents = loadAgents(cfg.skillsDirs);
-const mcp = { defs: () => [] }; // 本测试不碰 MCP
+const mcp = { defs: () => [] };
 const api = createApi({ cfg, store, skills, agents, mcp });
 
 const results = [];
@@ -34,7 +66,6 @@ function check(name, cond, detail) {
   console.log('  ' + (cond ? 'PASS' : 'FAIL') + '  ' + name + (cond ? '' : '  <- ' + detail));
 }
 
-// 起一个真实 http 服务器，用 api.handle 处理
 function startServer() {
   return new Promise((resolve) => {
     const srv = http.createServer(async (req, res) => {
@@ -52,17 +83,16 @@ function startServer() {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
-  const skill = skills.find((s) => s.id === 'listing-writer');
-  check('技能 listing-writer 已加载', Boolean(skill), 'skillsDirs=' + JSON.stringify(cfg.skillsDirs));
+  const skill = skills.find((s) => s.id === 'fixture-cards');
+  check('fixture 技能已加载', Boolean(skill), 'skills=' + skills.map((s) => s.id).slice(0, 5).join(','));
 
-  // 1) 建会话 + 写一条确认卡（模拟 agent.js 写 uiAssistant.card 后的结果）
   const session = store.newSession(null);
   const rec = confirmations.create({
     kind: 'run_skill',
-    skillId: 'listing-writer',
+    skillId: 'fixture-cards',
     skillTitle: skill.title,
     index: 0,
-    label: '① 校验并导出 Listing Excel',
+    label: '① 跑一下',
     reason: '集成测试',
     params: { input: 'p0-nonexistent.json' },
     sessionId: session.id,
@@ -76,10 +106,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     card: {
       kind: 'confirm',
       id: rec.id,
-      skillId: 'listing-writer',
+      skillId: 'fixture-cards',
       skillTitle: skill.title,
       index: 0,
-      label: '① 校验并导出 Listing Excel',
+      label: '① 跑一下',
       reason: '集成测试',
     },
   });
@@ -87,7 +117,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const { srv, port } = await startServer();
 
-  // 2) 点确认运行 → /api/skill/start
+  // 点确认运行
   const r0 = await fetch(`http://127.0.0.1:${port}/api/skill/start`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -96,31 +126,35 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const started = await r0.json();
   check('启动返回 ok', started.ok === true, JSON.stringify(started));
 
-  // 3) 运行中：同一张卡应变成 kind=run，条数不变
+  // 运行中：同一张卡变成 kind=run，条数不变
   const s1 = store.getSession(session.id);
   const runMsg = s1.ui.find((m) => m.card && m.card.runId === started.runId);
   check('确认卡就地变成运行卡', Boolean(runMsg && runMsg.card.kind === 'run'), JSON.stringify(s1.ui.map((m) => m.card && m.card.kind)));
   check('ui 条数没增加', s1.ui.length === 1, 'ui.length=' + s1.ui.length);
 
-  // 4) 等跑完（listing 没草稿会快速失败）
+  // 等跑完
   let st = null;
-  for (let i = 0; i < 30; i += 1) {
+  for (let i = 0; i < 40; i += 1) {
     st = runs.state(started.runId, 0);
     if (st.status !== 'running') break;
-    await sleep(500);
+    await sleep(250);
   }
   check('运行已结束', st && st.status !== 'running', st && st.status);
 
-  // 5) 结束后：同一张卡变成 result，仍只有一条
+  // 结束后：同一张卡变成 result，仍只有一条
   const s2 = store.getSession(session.id);
   const resultMsg = s2.ui.find((m) => m.card && m.card.runId === started.runId);
   check('同一张卡就地变成结果卡', Boolean(resultMsg && resultMsg.card.kind === 'result'), JSON.stringify(resultMsg && resultMsg.card));
   check('ui 条数仍是 1', s2.ui.length === 1, 'ui.length=' + s2.ui.length);
   check('不再有 session.messages 字段', !('messages' in s2), JSON.stringify(Object.keys(s2)));
 
-  // 6) params 从确认记录一路传到脚本（脚本报错里应出现我们传的 input 路径）
+  // params 一路传到脚本
   const output = (st.lines || []).map((l) => l.text).join('\n');
   check('params 传到了脚本', output.includes('p0-nonexistent.json'), output.slice(-200));
+
+  // 运行结果要进模型上下文（否则模型看不到失败，不会自己改）
+  const apiMsgs = (s2.api || []).filter((m) => typeof m.content === 'string' && m.content.includes('[系统通知]'));
+  check('运行结果进了模型上下文', apiMsgs.length === 1, 'api 通知条数=' + apiMsgs.length);
 
   srv.close();
   const failed = results.filter((r) => !r.ok).length;

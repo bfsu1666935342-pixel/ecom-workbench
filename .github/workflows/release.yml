@@ -33,10 +33,10 @@ jobs:
 
       # 技能放在单独的仓库里。clone 到仓库旁边的 ../ecom-skills，
       # 正好是 config.json 里 extraSkillsDirs 写的位置，build.ps1 会把它快照进 zip。
-      # 仓库还没建好时这一步失败不影响出包（用仓库内 skills/ 的版本）。
+      # 工作台仓库的 skills/ 已不再保存技能内容，所以这一步失败必须让整个构建失败，
+      # 否则会发出一个没有技能、也没有员工的空包。
       - name: 拉取技能库
         shell: pwsh
-        continue-on-error: true
         run: |
           git clone --depth 1 https://github.com/bfsu1666935342-pixel/ecom-skills.git ..\ecom-skills
 

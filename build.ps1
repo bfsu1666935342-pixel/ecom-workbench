@@ -32,8 +32,13 @@ foreach ($item in $items) {
 
 # 外部技能目录（config.json 的 extraSkillsDirs）在打包时快照进 skills/，
 # 这样发出去的包里技能是全的，而对方电脑上不需要存在那个外部目录。
+#
+# 技能的唯一来源是 ecom-skills 仓库；工作台仓库的 skills/ 只放说明文件。
+# 如果这里找不到外部仓库，直接报错——否则会发出一个「没有技能/员工」的空包。
 $extraDirs = @()
 if ($cfg -and $cfg.extraSkillsDirs) { $extraDirs = @($cfg.extraSkillsDirs) }
+$foundSkills = 0
+$foundAgents = 0
 foreach ($rel in $extraDirs) {
   if (-not $rel) { continue }
   $src = Join-Path $root $rel
@@ -57,9 +62,28 @@ foreach ($rel in $extraDirs) {
       Write-Host "跳过 dsh-only 技能：$($_.Name)"
     } else {
       Copy-Item $_.FullName (Join-Path $dstSkills $_.Name) -Recurse -Force
+      $foundSkills += 1
     }
   }
+  # 员工（agents/）也要一起进包，否则别人装完一个员工都没有
+  $agentsSrc = Join-Path $src 'agents'
+  if (Test-Path $agentsSrc) {
+    $dstAgents = Join-Path $dstSkills 'agents'
+    New-Item -ItemType Directory -Force -Path $dstAgents | Out-Null
+    Get-ChildItem $agentsSrc -Directory -Force | Where-Object { $_.Name -notlike '.*' } | ForEach-Object {
+      Copy-Item $_.FullName (Join-Path $dstAgents $_.Name) -Recurse -Force
+      $foundAgents += 1
+    }
+    Write-Host "已快照员工 $foundAgents 名"
+  }
   Write-Host "已合并外部技能目录：$rel"
+}
+
+if ($foundSkills -eq 0) {
+  throw "打包中止：没有找到任何技能（检查 extraSkillsDirs 指向的 ecom-skills 仓库是否存在）"
+}
+if ($foundAgents -eq 0) {
+  Write-Host "警告：没有找到员工目录（agents/），包里将没有预设员工"
 }
 
 # 不带个人数据、不带截图、不带测试
