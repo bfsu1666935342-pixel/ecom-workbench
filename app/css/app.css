@@ -785,7 +785,35 @@ a { color: inherit; }
 .think.live summary::after { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--ink-2); animation: pulse 1.2s infinite; margin-left: 2px; }
 
 /* 工具运行记录 */
-.tool-steps { display: flex; flex-direction: column; gap: 0; margin: 6px 0 12px; padding-left: 8px; border-left: 1px solid var(--line); }
+.tool-steps { margin: 6px 0 12px; }
+.tool-steps > summary.ts-sum {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+  font-size: 11.5px;
+  color: var(--muted);
+  padding: 2px 0;
+}
+.tool-steps > summary.ts-sum::-webkit-details-marker { display: none; }
+.tool-steps > summary.ts-sum::before {
+  content: '▸';
+  font-size: 9px;
+  color: var(--faint);
+  transition: transform 0.12s;
+}
+.tool-steps[open] > summary.ts-sum::before { content: '▾'; }
+.tool-steps > summary.ts-sum:hover { color: var(--ink-2); }
+.tool-steps > .ts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin-top: 4px;
+  padding-left: 8px;
+  border-left: 1px solid var(--line);
+}
 .tool-step {
   display: flex;
   align-items: center;

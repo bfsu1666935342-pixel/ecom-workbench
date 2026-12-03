@@ -22,6 +22,7 @@
     streaming: false,
     controller: null,
     abortedByUser: false,
+    remoteStop: false,
     live: null,
     view: 'chat',
     mcp: { servers: [], connected: 0, toolCount: 0 },
@@ -1444,6 +1445,8 @@ function renderSessions() {
   async function openSession(id) {
     // 之前这里会拦住切换；现在允许离开，把当前这一轮交给服务端继续跑
     if (state.streaming) detachCurrentTurn();
+    state.remoteStop = false;
+    paintSendButton(false);
     try {
       const resp = await fetch('/api/session?id=' + encodeURIComponent(id));
       if (!resp.ok) throw new Error('加载失败');
@@ -1543,9 +1546,15 @@ function renderSessions() {
       body.append(refs.think.el);
     }
 
-    refs.toolsEl = document.createElement('div');
+    // 工作过程默认收起，只留一行摘要；点开才看每一步
+    refs.toolsEl = document.createElement('details');
     refs.toolsEl.className = 'tool-steps';
     refs.toolsEl.style.display = 'none';
+    refs.stepsSummary = document.createElement('summary');
+    refs.stepsSummary.className = 'ts-sum';
+    refs.stepsList = document.createElement('div');
+    refs.stepsList.className = 'ts-list';
+    refs.toolsEl.append(refs.stepsSummary, refs.stepsList);
     body.append(refs.toolsEl);
     if (Array.isArray(msg.tools) && msg.tools.length) {
       refs.toolsEl.style.display = '';
@@ -1557,8 +1566,9 @@ function renderSessions() {
           '<span class="ts-label"></span><span class="ts-ms"></span>';
         row.querySelector('.ts-label').textContent = t.summary || t.name;
         if (t.ms) row.querySelector('.ts-ms').textContent = t.ms < 1000 ? t.ms + 'ms' : (t.ms / 1000).toFixed(1) + 's';
-        refs.toolsEl.append(row);
+        refs.stepsList.append(row);
       }
+      refreshStepsSummary(refs);
     }
 
     if (msg.card && msg.card.kind === 'confirm') {
@@ -1666,6 +1676,15 @@ function renderSessions() {
     return refs.think;
   }
 
+  /** 工作过程摘要：默认收起，这行告诉用户跑了几步、正在跑哪一步 */
+  function refreshStepsSummary(refs) {
+    if (!refs.stepsSummary || !refs.stepsList) return;
+    const rows = refs.stepsList.querySelectorAll('.tool-step');
+    const running = refs.stepsList.querySelector('.tool-step:not(.ok):not(.err)');
+    const name = running ? ((running.querySelector('.ts-label') || {}).textContent || '') : '';
+    refs.stepsSummary.textContent = '工作过程 · ' + rows.length + ' 步' + (name ? ' · ' + name : '');
+  }
+
   function addTool(refs, ev) {
     refs.toolsEl.style.display = '';
     let row = refs.runningTool;
@@ -1677,7 +1696,8 @@ function renderSessions() {
         '<span class="ts-label"></span>' +
         '<span class="ts-ms"></span>';
       row.querySelector('.ts-label').textContent = ev.summary || ev.name;
-      refs.toolsEl.append(row);
+      refs.stepsList.append(row);
+      refreshStepsSummary(refs);
       if (ev.status === 'start') {
         refs.runningTool = row;
         return row;
@@ -1688,6 +1708,7 @@ function renderSessions() {
     ico.innerHTML = ev.status === 'ok' ? '✓' : '!';
     if (ev.ms) row.querySelector('.ts-ms').textContent = ev.ms < 1000 ? ev.ms + 'ms' : (ev.ms / 1000).toFixed(1) + 's';
     refs.runningTool = null;
+    refreshStepsSummary(refs);
     return row;
   }
 
@@ -2369,22 +2390,29 @@ function addConfigProposal(refs, ev) {
     input.focus();
   }
 
+  /** 输入框右侧按钮：发送 / 停止。停止键是全局唯一的停止入口。 */
+  function paintSendButton(stop) {
+    const btn = $('#sendBtn');
+    if (!btn) return;
+    btn.classList.toggle('stop', Boolean(stop));
+    btn.disabled = false;
+    btn.title = stop ? '停止生成' : '发送（Enter）';
+    btn.innerHTML = stop
+      ? '<span style="width:10px;height:10px;border-radius:2px;background:currentColor;display:block"></span>'
+      : '<svg viewBox="0 0 24 24" width="18" height="18" fill="none"><path d="M12 19V5M12 5l-6 6M12 5l6 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  }
+
   function setStreaming(on) {
     state.streaming = on;
     const btn = $('#sendBtn');
     if (on) {
-      btn.classList.add('stop');
-      btn.disabled = false;
-      btn.title = '停止生成';
-      btn.innerHTML = '<span style="width:10px;height:10px;border-radius:2px;background:currentColor;display:block"></span>';
+      paintSendButton(true);
     } else {
       state.controller = null;
-      btn.classList.remove('stop');
-      btn.disabled = false;
-      btn.title = '发送（Enter）';
-      btn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none"><path d="M12 19V5M12 5l-6 6M12 5l6 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      paintSendButton(state.remoteStop);
     }
-    $('#attachBtn').disabled = on;
+    const attach = $('#attachBtn');
+    if (attach) attach.disabled = on || state.remoteStop;
   }
 
   /* ================= 附件 ================= */
@@ -4278,10 +4306,28 @@ if (skillPickBtn) {
         toast('打不开文件夹');
       }
     });
-    $('#sendBtn').addEventListener('click', () => {
+    $('#sendBtn').addEventListener('click', async () => {
       if (state.streaming) {
         state.abortedByUser = true;
         if (state.controller) state.controller.abort();
+        return;
+      }
+      // 当前会话在后台跑（切走又切回来）：这一下就是取消
+      if (state.remoteStop) {
+        if (!state.session) return;
+        try {
+          await fetch('/api/chat/cancel', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sessionId: state.session.id }),
+          });
+        } catch {}
+        state.remoteStop = false;
+        paintSendButton(false);
+        const attach = $('#attachBtn');
+        if (attach) attach.disabled = false;
+        toast('已停止');
+        if (state.session) openSession(state.session.id);
         return;
       }
       send();
@@ -4517,6 +4563,15 @@ if (skillPickBtn) {
         } else if (!mine) {
           bar.classList.add('hidden');
         }
+      }
+
+      // 当前会话在后台跑、本地又没在流式 → 输入框按钮变成「停止」（唯一的停止入口）
+      const remoteStop = Boolean(mine) && !state.streaming;
+      if (remoteStop !== state.remoteStop) {
+        state.remoteStop = remoteStop;
+        paintSendButton(state.streaming || remoteStop);
+        const attach = $('#attachBtn');
+        if (attach) attach.disabled = state.streaming || remoteStop;
       }
 
       // 生成中的占位提示：切回来立刻能看到“正在生成”，生成完随 openSession 刷新消失
