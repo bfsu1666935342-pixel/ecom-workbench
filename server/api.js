@@ -522,6 +522,20 @@ const spusCache = new Map(); // 按店铺列 SPU 的缓存（10 分钟）
                   card: resultCard,
                 });
               }
+              // 让模型也能看到运行结果：否则它不知道校验失败了，也就不会自己改
+              s.api = Array.isArray(s.api) ? s.api : [];
+              const outText = String(run.output || '').slice(-1500);
+              const noteLines = [
+                '[系统通知] 技能「' + (run.skillTitle || run.skillId) + '」的「' + (run.commandLabel || '运行') + '」' +
+                  (run.status === 'done' ? '运行成功。' : '运行失败。'),
+              ];
+              if (run.error) noteLines.push('错误：' + run.error);
+              if (outText.trim()) noteLines.push('输出尾部：\n' + outText.trim());
+              if (run.files && run.files.length) {
+                noteLines.push('产出文件：' + run.files.map((f) => (f && f.path) || f).join(', '));
+              }
+              noteLines.push('（这是系统自动通知，不是用户发言。请据此直接处理：校验失败就按报错改草稿并重跑，不要再问用户。）');
+              s.api.push({ role: 'user', content: noteLines.join('\n') });
               s.updatedAt = Date.now();
               store.saveSession(s);
             } catch (err) {
