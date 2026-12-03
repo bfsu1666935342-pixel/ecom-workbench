@@ -2515,7 +2515,9 @@ function addConfigProposal(refs, ev) {
       '<h3>怎么用</h3><ol class="skill-howto">' +
       howto.map((x) => '<li>' + esc(x) + '</li>').join('') +
       '</ol>' +
-      '<p class="howto-note">两种方式等价：在下面改，或者直接跟员工聊。</p>';
+      (skill.noRunCard
+        ? '<p class="howto-note">这个技能在对话里用，不用在这里配置。</p>'
+        : '<p class="howto-note">两种方式等价：在下面改，或者直接跟员工聊。</p>');
 
     // ③ 配置 + 运行
     // 只有显式声明 noRunCard 的技能（参数全在对话里定）才隐藏运行区；
