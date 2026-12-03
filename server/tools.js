@@ -186,6 +186,23 @@ function toolDefs(opts = {}) {
     {
       type: 'function',
       function: {
+        name: 'read_skill_file',
+        description:
+          '读取技能自带的文件（规则说明、模板、参考数据）。工作区里的文件用 read_file；技能目录里的 rules/references 用这个。path 传相对技能目录的路径，传 "." 可以列目录。',
+        parameters: {
+          type: 'object',
+          properties: {
+            skill: { type: 'string', description: '技能 id，例如 listing-writer' },
+            path: { type: 'string', description: '相对技能目录的路径，例如 references/01-title-and-highlights.md' },
+            max_chars: { type: 'integer', description: '最多读取字符数，默认 60000' },
+          },
+          required: ['skill', 'path'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
         name: 'write_file',
         description:
           '把结果写成文件，保存到工作区（用户可在界面上直接打开/下载）。适合：Listing 文案、分析报告 HTML、测算表格 CSV、话术文档 Markdown。',
@@ -347,6 +364,8 @@ class ToolRunner {
           return this.loadSkill(args);
         case 'read_file':
           return this.readFile(args);
+        case 'read_skill_file':
+          return this.readSkillFile(args);
         case 'write_file':
           return this.writeFile(args);
         case 'run_javascript':
@@ -441,6 +460,32 @@ class ToolRunner {
     const max = Math.max(1000, Math.min(200000, Number(args.max_chars) || 60000));
     const text = fs.readFileSync(abs, 'utf8');
     return { ok: true, content: trim(text, max) };
+  }
+
+  readSkillFile(args) {
+    const id = String(args.skill || '').trim();
+    if (!id) return { ok: false, content: '缺少 skill（技能 id）' };
+    if (this.allowedSkills && !this.allowedSkills.includes(id)) {
+      return { ok: false, content: '「' + id + '」不在当前员工的技能列表里，可选：' + (this.allowedSkills.join('、') || '（空）') };
+    }
+    const skill = (this.skills || []).find((s) => s.id === id);
+    if (!skill) return { ok: false, content: '没有这个技能：' + id };
+    const rel = String(args.path || '').trim() || '.';
+    const base = path.resolve(skill.source, skill.dir);
+    const abs = path.resolve(base, rel);
+    // 越界保护：只能读技能目录内部
+    if (abs !== base && !abs.startsWith(base + path.sep)) {
+      return { ok: false, content: '路径越界：只能读技能目录里的文件' };
+    }
+    if (!fs.existsSync(abs)) return { ok: false, content: '技能里没有这个文件：' + rel };
+    const st = fs.statSync(abs);
+    if (st.isDirectory()) {
+      const entries = fs.readdirSync(abs, { withFileTypes: true }).map((e) => (e.isDirectory() ? e.name + '/' : e.name));
+      return { ok: true, content: '目录 ' + rel + ' 下有：\n' + entries.join('\n') };
+    }
+    if (st.size > 2 * 1024 * 1024) return { ok: false, content: '文件超过 2MB，无法直接读取' };
+    const max = Math.max(1000, Math.min(200000, Number(args.max_chars) || 60000));
+    return { ok: true, content: trim(fs.readFileSync(abs, 'utf8'), max) };
   }
 
   updateSkillConfig(args) {
