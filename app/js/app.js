@@ -27,7 +27,7 @@
     view: 'chat',
     mcp: { servers: [], connected: 0, toolCount: 0 },
     skillFilter: { q: '', group: '全部' },
-    outputFilter: { q: '', group: '全部', onlyDocs: true },
+    outputFilter: { q: '', type: 'all' },
     outputs: { items: [], total: 0, loaded: false },
     chatStick: true,
     shops: { items: [], loaded: false },
@@ -224,21 +224,27 @@
     return pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
   }
 
+  const OUTPUT_TYPES = [
+    { key: 'all', label: '全部' },
+    { key: 'report', label: '报告' },
+    { key: 'sheet', label: '表格' },
+    { key: 'doc', label: '文档' },
+    { key: 'image', label: '图片' },
+  ];
+
   function renderOutputFilters() {
     const box = $('#outputFilters');
     if (!box) return;
-    const groups = [];
-    for (const item of state.outputs.items) {
-      if (!groups.includes(item.group)) groups.push(item.group);
-    }
+    const present = new Set(state.outputs.items.map((x) => x.type));
     box.innerHTML = '';
-    for (const name of ['全部', ...groups]) {
+    for (const t of OUTPUT_TYPES) {
+      if (t.key !== 'all' && !present.has(t.key)) continue;
       const btn = document.createElement('button');
-      btn.className = 'filter' + (state.outputFilter.group === name ? ' active' : '');
+      btn.className = 'filter' + (state.outputFilter.type === t.key ? ' active' : '');
       btn.type = 'button';
-      btn.textContent = name;
+      btn.textContent = t.label;
       btn.addEventListener('click', () => {
-        state.outputFilter.group = name;
+        state.outputFilter.type = t.key;
         renderOutputFilters();
         renderOutputsPage();
       });
@@ -250,34 +256,25 @@
     const box = $('#outputList');
     if (!box) return;
     const q = state.outputFilter.q.trim().toLowerCase();
-    const group = state.outputFilter.group;
+    const type = state.outputFilter.type;
     const groups = new Map();
-    const DOC_EXT = new Set(['html', 'htm', 'md', 'docx', 'doc', 'pdf', 'xlsx', 'xls', 'csv', 'txt', 'png', 'jpg', 'jpeg']);
-    const RANK = { html: 0, md: 1, docx: 2, pdf: 3, xlsx: 4, csv: 5, png: 6, jpg: 6, jpeg: 6, txt: 7 };
     for (const item of state.outputs.items) {
-      if (state.outputFilter.onlyDocs && !DOC_EXT.has(item.ext)) continue;
-      if (group !== '全部' && item.group !== group) continue;
+      if (type !== 'all' && item.type !== type) continue;
       if (q) {
         const hay = (item.name + ' ' + item.rel + ' ' + item.group).toLowerCase();
         if (!hay.includes(q)) continue;
       }
-      if (!groups.has(item.group)) groups.set(item.group, []);
-      groups.get(item.group).push(item);
+      const label = (OUTPUT_TYPES.find((t) => t.key === item.type) || { label: '其他' }).label;
+      if (!groups.has(label)) groups.set(label, []);
+      groups.get(label).push(item);
     }
-    for (const list of groups.values()) {
-      list.sort((a, b) => {
-        const ra = RANK[a.ext] === undefined ? 99 : RANK[a.ext];
-        const rb = RANK[b.ext] === undefined ? 99 : RANK[b.ext];
-        if (ra !== rb) return ra - rb;
-        return b.mtime - a.mtime;
-      });
-    }
+    for (const list of groups.values()) list.sort((a, b) => b.mtime - a.mtime);
     box.innerHTML = '';
     if (!groups.size) {
       const empty = document.createElement('div');
       empty.className = 'skill-empty';
       empty.textContent = state.outputs.loaded
-        ? (state.outputFilter.onlyDocs ? '没有报告类产出。点「全部文件」看原始数据。' : '还没有产出。跑一次技能（比如周报）后，文件会出现在这里。')
+        ? '还没有产出。跑一次技能（比如周报）后，最终文件会出现在这里。'
         : '正在读取工作区……';
       box.append(empty);
       return;
@@ -4269,13 +4266,6 @@ if (skillPickBtn) {
     });
     $('#outputSearch').addEventListener('input', (e) => {
       state.outputFilter.q = e.target.value;
-      renderOutputsPage();
-    });
-    $('#outputOnlyDocs').addEventListener('click', () => {
-      state.outputFilter.onlyDocs = !state.outputFilter.onlyDocs;
-      const btn = $('#outputOnlyDocs');
-      btn.classList.toggle('active', state.outputFilter.onlyDocs);
-      btn.textContent = state.outputFilter.onlyDocs ? '只看报告' : '全部文件';
       renderOutputsPage();
     });
     $('#outputsRefresh').addEventListener('click', () => loadOutputs(true));

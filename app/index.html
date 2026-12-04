@@ -268,7 +268,7 @@
           <div class="page-head outputs-head">
             <div>
               <h1>内容产出</h1>
-              <p>技能生成的文件都在这里，按技能分组、最新的排最前。点一行直接打开，或下载到本地。</p>
+              <p>只列最终交付物（报告 / 表格 / 文档 / 图片），按类型分组，最新的排最前。中间数据和草稿不在这里。</p>
             </div>
             <div class="outputs-actions">
               <button class="btn" id="outputsRefresh" type="button">刷新</button>
@@ -278,9 +278,8 @@
           <div class="skills-toolbar">
             <label class="search-field">
               <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.5"/><path d="m16 16 4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-              <input id="outputSearch" type="search" placeholder="搜索文件名或技能" autocomplete="off">
+              <input id="outputSearch" type="search" placeholder="搜索文件名" autocomplete="off">
             </label>
-            <button class="filter active" id="outputOnlyDocs" type="button">只看报告</button>
             <div class="filter-bar" id="outputFilters"></div>
           </div>
           <div class="skill-index" id="outputList"></div>

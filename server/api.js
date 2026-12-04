@@ -887,6 +887,27 @@ const spusCache = new Map(); // 按店铺列 SPU 的缓存（10 分钟）
     if (pathname === '/api/outputs' && req.method === 'GET') {
       const limit = Math.min(Number(url.searchParams.get('limit')) || 300, 800);
       const items = [];
+      // 「内容产出」只放最终交付物：输入资料、原始数据、中间产物一律不进列表。
+      // 分类按文件类型，不再按目录名（目录名又碎又乱，用户看不懂）。
+      const SKIP_DIRS = new Set(['attachments', 'data', 'node_modules', '.git', 'tmp', 'temp', 'logs', 'scripts']);
+      const SKIP_EXT = new Set([
+        'json', 'jsonl', 'svg', 'tmp', 'log', 'py', 'js', 'ts', 'mjs', 'cjs',
+        'cmd', 'bat', 'ps1', 'sh', 'yml', 'yaml', 'sql', 'lock', 'map', 'ini', 'toml',
+      ]);
+      const TYPE_BY_EXT = {
+        html: 'report', htm: 'report',
+        xlsx: 'sheet', xls: 'sheet', csv: 'sheet',
+        md: 'doc', pdf: 'doc', docx: 'doc', doc: 'doc', txt: 'doc',
+        png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', gif: 'image',
+      };
+      const isIntermediate = (rel, name) => {
+        if (/^[_.~]/.test(name)) return true;            // _part1.html / .DS_Store / ~$锁文件
+        if (/_part\d*/i.test(name)) return true;
+        if (/^draft[-_]/i.test(name)) return true;
+        if (/^review-input/i.test(name)) return true;
+        if (/\.report\.md$/i.test(name)) return true;
+        return rel.split('/').some((seg) => SKIP_DIRS.has(seg) || /^知识库-已导入/.test(seg));
+      };
       const walk = (dir, base, depth) => {
         if (depth > 4 || items.length > limit * 3) return;
         let entries;
@@ -901,10 +922,16 @@ const spusCache = new Map(); // 按店铺列 SPU 的缓存（10 分钟）
           const abs = path.join(dir, name);
           const rel = base ? base + '/' + name : name;
           if (entry.isDirectory()) {
+            if (depth === 0 && SKIP_DIRS.has(name)) continue;
             walk(abs, rel, depth + 1);
             continue;
           }
           if (!entry.isFile()) continue;
+          const ext = (path.extname(name) || '').replace('.', '').toLowerCase();
+          if (SKIP_EXT.has(ext)) continue;
+          if (isIntermediate(rel, name)) continue;
+          const type = TYPE_BY_EXT[ext];
+          if (!type) continue;
           let stat;
           try {
             stat = fs.statSync(abs);
@@ -919,9 +946,10 @@ const spusCache = new Map(); // 按店铺列 SPU 的缓存（10 分钟）
             rel,
             name,
             group,
+            type,
             size: stat.size,
             mtime: stat.mtimeMs,
-            ext: (path.extname(name) || '').replace('.', '').toLowerCase(),
+            ext,
           });
         }
       };
