@@ -3882,12 +3882,89 @@ function addConfigProposal(refs, ev) {
       '<div class="kbd-line"><b>Enter</b><span>发送</span></div>' +
       '<div class="kbd-line"><b>Shift + Enter</b><span>换行</span></div>' +
       '<div class="kbd-line"><b>Ctrl + K</b><span>新对话</span></div>' +
+      '<h3>版本与更新</h3><div data-helpupd></div>' +
       '<h3>安全与隐私</h3><p>对话记录和文件只存在这台电脑上；API Key 存在浏览器本地，请求直接发往 DeepSeek 官方接口。生成的内容请自行复核，尤其是合规、税务与平台政策。</p>' +
       '</div>' +
       '<div class="modal-actions"><button class="btn primary" data-close type="button">关闭</button></div>';
     const close = showModal(html, { wide: true });
     const box = close.modal;
     bindUpdateBlock(box);
+    mountHelpUpdate(box.querySelector('[data-helpupd]'));
+  }
+
+  /** 说明弹窗里的「版本与更新」：红点就挂在这个入口上，必须在说明里能看到 */
+  function mountHelpUpdate(box) {
+    if (!box) return;
+    const paint = () => {
+      const info = state.updateInfo;
+      const ver = esc(state.cfg ? state.cfg.version : '?');
+      let inner = '';
+      if (info && info.hasUpdate) {
+        inner = updateBlockHtml();
+      } else if (info) {
+        inner = '<div class="upd-inline"><span class="upd-inline-text">已是最新版本 v' + ver + '</span></div>';
+      } else {
+        inner = '<div class="upd-inline"><span class="upd-inline-text">当前 v' + ver + '</span></div>';
+      }
+      box.innerHTML = '<div class="help-upd">' + inner +
+        '<button class="btn small ghost" type="button" data-updcheck>检查更新</button></div>';
+      bindUpdateBlock(box);
+      const b = box.querySelector('[data-updcheck]');
+      if (!b) return;
+      b.addEventListener('click', async () => {
+        b.disabled = true;
+        b.textContent = '检查中…';
+        try {
+          const r = await fetch('/api/update/check?force=1').then((x) => x.json());
+          if (r && r.ok) {
+            state.updateInfo = r;
+            if (!r.hasUpdate) toast('已经是最新版本 v' + r.current);
+          } else {
+            toast('检查失败：' + ((r && r.error) || '网络不通'), true);
+          }
+        } catch (err) {
+          toast('检查失败：' + err.message, true);
+        }
+        paint();
+      });
+    };
+    paint();
+  }
+
+  /** 反馈：联系作者与问题反馈的出口 */
+  function showFeedback() {
+    const wx = 'mts7899';
+    const mail = 'bfsu1666935342@gmail.com';
+    const html =
+      '<div class="modal-head"><div><h2>反馈</h2><p>遇到问题、想加功能、或者有建议，都可以直接找我。</p></div><button class="modal-close" data-close type="button">×</button></div>' +
+      '<div class="help">' +
+      '<h3>联系作者</h3>' +
+      '<div class="fb-row"><span class="fb-label">微信</span><code class="fb-val" id="fbWx">' + esc(wx) + '</code>' +
+      '<button class="btn small ghost" type="button" data-copy="fbWx">复制</button></div>' +
+      '<p class="fb-note">加好友说一句「跨境工作台」即可。</p>' +
+      '<h3>问题反馈</h3>' +
+      '<div class="fb-row"><span class="fb-label">邮箱</span><code class="fb-val" id="fbMail">' + esc(mail) + '</code>' +
+      '<button class="btn small ghost" type="button" data-copy="fbMail">复制</button>' +
+      '<a class="btn small ghost" href="mailto:' + esc(mail) + '?subject=' + encodeURIComponent('跨境工作台 反馈') + '">写邮件</a></div>' +
+      '<h3>发之前最好带这三样</h3><ul>' +
+      '<li>你做了什么（点了哪个技能、输入了什么）</li>' +
+      '<li>期望看到什么，实际看到什么</li>' +
+      '<li>报错的话截个图；对话可以「设置 → 数据 → 导出」后一起发</li></ul>' +
+      '</div>' +
+      '<div class="modal-actions"><button class="btn primary" data-close type="button">关闭</button></div>';
+    const close = showModal(html, { wide: true });
+    close.modal.querySelectorAll('[data-copy]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const el = close.modal.querySelector('#' + btn.dataset.copy);
+        const text = el ? el.textContent : '';
+        try {
+          await navigator.clipboard.writeText(text);
+          toast('已复制：' + text);
+        } catch {
+          toast('复制失败，请手动选中', true);
+        }
+      });
+    });
   }
 
   function updateBlockHtml() {
@@ -4374,6 +4451,7 @@ if (skillPickBtn) {
       btn.addEventListener('click', () => {
         if (btn.dataset.action === 'settings') showSettings();
         if (btn.dataset.action === 'help') showHelp();
+        if (btn.dataset.action === 'feedback') showFeedback();
       });
     });
     document.addEventListener('keydown', (e) => {
