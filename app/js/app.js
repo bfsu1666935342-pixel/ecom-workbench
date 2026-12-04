@@ -3868,24 +3868,37 @@ function addConfigProposal(refs, ev) {
   }
 
   function showHelp() {
+    const ver = state.cfg ? state.cfg.version : '';
     const html =
-      '<div class="modal-head"><div><h2>使用说明</h2><p>三步开始，以及常用快捷键。</p></div><button class="modal-close" data-close type="button">×</button></div>' +
+      '<div class="modal-head"><div><h2>使用说明</h2><p>第一次用，先看这两件事。</p></div><button class="modal-close" data-close type="button">×</button></div>' +
       '<div class="help">' +
-      '<h3>1. 填 Key</h3><p>到 <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">platform.deepseek.com</a> 创建 API Key，在「设置」里填入。按量计费，每次回答下方会显示本次用量。</p>' +
-      '<h3>2. 选技能</h3><p>左侧技能库覆盖选品、Listing、关键词、广告、竞品、差评、利润、库存、合规、客服。点开一个技能，填几项信息，或者直接用常用问法开始。</p>' +
-      '<h3>3. 丢材料</h3><p>Excel、PDF、Word、图片都可以直接上传。广告搜索词报告、ABA 数据、竞品截图，越具体结果越好。</p>' +
-      '<h3>它会做什么</h3><ul>' +
-      '<li>需要最新政策或趋势时，联网查询（开启「联网」）。</li>' +
-      '<li>需要算账时，在受限环境里跑代码，不靠口算。</li>' +
-      '<li>把 Listing、报告、测算表写成文件，落在 <code>workspace/</code>，可直接打开或下载。</li></ul>' +
+      '<h3>开始之前必须做两件事</h3>' +
+      '<p><b>1. 填 API Key</b><br>没有它什么都做不了。到 <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">platform.deepseek.com</a> 创建，填在「设置」里。按量计费，每轮回答下面会显示这次花了多少。</p>' +
+      '<p><b>2. 接数据源（MCP）</b><br>不接数据源，它只能看你上传的文件。周报要接领星，选品和关键词要接 Sorftime 或 SIF，在左侧「数据源」里配置好再跑。</p>' +
+      '<h3>常见问题</h3>' +
+      '<ul>' +
+      '<li>说「没有数据源」？ → 左侧「数据源」里配置。</li>' +
+      '<li>文件在哪？ → 「内容产出」页，或工作区文件夹。</li>' +
+      '<li>用量怎么这么大？ → 上下文越长越贵，换话题就开新对话。</li>' +
+      '</ul>' +
       '<h3>快捷键</h3>' +
       '<div class="kbd-line"><b>Enter</b><span>发送</span></div>' +
       '<div class="kbd-line"><b>Shift + Enter</b><span>换行</span></div>' +
       '<div class="kbd-line"><b>Ctrl + K</b><span>新对话</span></div>' +
       '<h3>安全与隐私</h3><p>对话记录和文件只存在这台电脑上；API Key 存在浏览器本地，请求直接发往 DeepSeek 官方接口。生成的内容请自行复核，尤其是合规、税务与平台政策。</p>' +
       '</div>' +
-      '<div class="modal-actions"><button class="btn primary" data-close type="button">关闭</button></div>';
-    showModal(html, { wide: true });
+      '<div class="modal-actions"><span class="left help-ver">v' + esc(ver) + '</span>' +
+      '<button class="btn ghost" data-help="mcp" type="button">配置数据源</button>' +
+      '<button class="btn primary" data-help="settings" type="button">去填 Key</button></div>';
+    const close = showModal(html, { wide: true });
+    close.modal.querySelectorAll('[data-help]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.help;
+        close();
+        if (target === 'mcp') showView('mcp');
+        if (target === 'settings') showSettings();
+      });
+    });
   }
 
   /** 反馈：联系作者与问题反馈的出口 */
