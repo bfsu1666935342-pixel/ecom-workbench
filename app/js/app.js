@@ -3944,8 +3944,7 @@ function addConfigProposal(refs, ev) {
       '<p class="fb-note">加好友说一句「跨境工作台」即可。</p>' +
       '<h3>问题反馈</h3>' +
       '<div class="fb-row"><span class="fb-label">邮箱</span><code class="fb-val" id="fbMail">' + esc(mail) + '</code>' +
-      '<button class="btn small ghost" type="button" data-copy="fbMail">复制</button>' +
-      '<a class="btn small ghost" href="mailto:' + esc(mail) + '?subject=' + encodeURIComponent('跨境工作台 反馈') + '">写邮件</a></div>' +
+      '<button class="btn small ghost" type="button" data-copy="fbMail">复制</button></div>' +
       '<h3>发之前最好带这三样</h3><ul>' +
       '<li>你做了什么（点了哪个技能、输入了什么）</li>' +
       '<li>期望看到什么，实际看到什么</li>' +
