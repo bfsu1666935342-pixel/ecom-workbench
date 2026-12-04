@@ -3888,8 +3888,8 @@ function addConfigProposal(refs, ev) {
       '<h3>安全与隐私</h3><p>对话记录和文件只存在这台电脑上；API Key 存在浏览器本地，请求直接发往 DeepSeek 官方接口。生成的内容请自行复核，尤其是合规、税务与平台政策。</p>' +
       '</div>' +
       '<div class="modal-actions"><span class="left help-ver">v' + esc(ver) + '</span>' +
-      '<button class="btn ghost" data-help="mcp" type="button">配置数据源</button>' +
-      '<button class="btn primary" data-help="settings" type="button">去填 Key</button></div>';
+      '<button class="btn" data-help="mcp" type="button">配置数据源</button>' +
+      '<button class="btn" data-help="settings" type="button">去填 Key</button></div>';
     const close = showModal(html, { wide: true });
     close.modal.querySelectorAll('[data-help]').forEach((btn) => {
       btn.addEventListener('click', () => {
