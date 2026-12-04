@@ -3810,7 +3810,7 @@ function addConfigProposal(refs, ev) {
         const key = 'ecom.updateNotified';
         if (localStorage.getItem(key) !== info.latest) {
           localStorage.setItem(key, info.latest);
-          toast('有新版本 v' + info.latest + '，点左下角「说明」可以更新');
+          toast('有新版本 v' + info.latest + '，点右上角「设置」可以更新');
         }
       }
     } catch {
@@ -3882,53 +3882,10 @@ function addConfigProposal(refs, ev) {
       '<div class="kbd-line"><b>Enter</b><span>发送</span></div>' +
       '<div class="kbd-line"><b>Shift + Enter</b><span>换行</span></div>' +
       '<div class="kbd-line"><b>Ctrl + K</b><span>新对话</span></div>' +
-      '<h3>版本与更新</h3><div data-helpupd></div>' +
       '<h3>安全与隐私</h3><p>对话记录和文件只存在这台电脑上；API Key 存在浏览器本地，请求直接发往 DeepSeek 官方接口。生成的内容请自行复核，尤其是合规、税务与平台政策。</p>' +
       '</div>' +
       '<div class="modal-actions"><button class="btn primary" data-close type="button">关闭</button></div>';
-    const close = showModal(html, { wide: true });
-    const box = close.modal;
-    bindUpdateBlock(box);
-    mountHelpUpdate(box.querySelector('[data-helpupd]'));
-  }
-
-  /** 说明弹窗里的「版本与更新」：红点就挂在这个入口上，必须在说明里能看到 */
-  function mountHelpUpdate(box) {
-    if (!box) return;
-    const paint = () => {
-      const info = state.updateInfo;
-      const ver = esc(state.cfg ? state.cfg.version : '?');
-      let inner = '';
-      if (info && info.hasUpdate) {
-        inner = updateBlockHtml();
-      } else if (info) {
-        inner = '<div class="upd-inline"><span class="upd-inline-text">已是最新版本 v' + ver + '</span></div>';
-      } else {
-        inner = '<div class="upd-inline"><span class="upd-inline-text">当前 v' + ver + '</span></div>';
-      }
-      box.innerHTML = '<div class="help-upd">' + inner +
-        '<button class="btn small ghost" type="button" data-updcheck>检查更新</button></div>';
-      bindUpdateBlock(box);
-      const b = box.querySelector('[data-updcheck]');
-      if (!b) return;
-      b.addEventListener('click', async () => {
-        b.disabled = true;
-        b.textContent = '检查中…';
-        try {
-          const r = await fetch('/api/update/check?force=1').then((x) => x.json());
-          if (r && r.ok) {
-            state.updateInfo = r;
-            if (!r.hasUpdate) toast('已经是最新版本 v' + r.current);
-          } else {
-            toast('检查失败：' + ((r && r.error) || '网络不通'), true);
-          }
-        } catch (err) {
-          toast('检查失败：' + err.message, true);
-        }
-        paint();
-      });
-    };
-    paint();
+    showModal(html, { wide: true });
   }
 
   /** 反馈：联系作者与问题反馈的出口 */

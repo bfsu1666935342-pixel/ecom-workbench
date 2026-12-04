@@ -1998,3 +1998,6 @@ input[type="password"]::-webkit-credentials-auto-fill-button {
 .fb-val { font-family: var(--mono); font-size: 12px; background: var(--bg-2, #f4f4f5); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; }
 .fb-note { font-size: 11px; color: var(--faint); margin: 2px 0 10px; }
 .help-upd { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0 6px; }
+/* 新版本小红点挂在右上角设置按钮上 */
+#settingsBtn { position: relative; }
+#settingsBtn .upd-dot { position: absolute; top: 5px; right: 5px; margin: 0; vertical-align: baseline; }
