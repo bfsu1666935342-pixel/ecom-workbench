@@ -600,7 +600,18 @@ class ToolRunner {
     }
     const cmd = cmds[index];
     const reason = String(args.reason || '').trim();
-    const params = args.params && typeof args.params === 'object' ? args.params : {};
+    const rawParams = args.params && typeof args.params === 'object' ? args.params : {};
+    const params = { ...rawParams };
+    // 只有一个参数的命令：模型偶尔会用别的键名（json / file / path），直接认；
+    // 完全没给就留空，让命令自己找（例如找最新的数据文件）。
+    const ps = Array.isArray(cmd.params) ? cmd.params : [];
+    if (ps.length === 1) {
+      const key = ps[0].key;
+      if (!(typeof params[key] === 'string' && params[key].trim())) {
+        const given = Object.keys(params).filter((k) => typeof params[k] === 'string' && params[k].trim());
+        params[key] = given.length === 1 ? params[given[0]] : '';
+      }
+    }
     const record = confirmations.create({
       kind: 'run_skill',
       skillId: skill.id,
