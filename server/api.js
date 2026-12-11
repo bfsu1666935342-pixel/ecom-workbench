@@ -536,6 +536,21 @@ const spusCache = new Map(); // 按店铺列 SPU 的缓存（10 分钟）
               }
               noteLines.push('（这是系统自动通知，不是用户发言。请据此直接处理：校验失败就按报错改草稿并重跑，不要再问用户。）');
               s.api.push({ role: 'user', content: noteLines.join('\n') });
+
+              // 产出文件直接发到聊天里：用户不用去「内容产出」翻
+              const freshFiles = run.status === 'done'
+                ? (run.files || []).map(toFileRef).filter(Boolean).slice(0, 5)
+                : [];
+              if (freshFiles.length) {
+                s.ui.push({
+                  id: 'm-' + Math.random().toString(16).slice(2, 14),
+                  role: 'assistant',
+                  text: '产出文件（可直接打开或下载）：',
+                  files: freshFiles,
+                  createdAt: Date.now(),
+                });
+              }
+
               s.updatedAt = Date.now();
               store.saveSession(s);
             } catch (err) {
