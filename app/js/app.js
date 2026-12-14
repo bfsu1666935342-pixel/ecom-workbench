@@ -3854,15 +3854,10 @@ function addConfigProposal(refs, ev) {
 
   /** 反馈：联系作者与问题反馈的出口 */
   function showFeedback() {
-    const wx = 'mts7899';
     const mail = 'bfsu1666935342@gmail.com';
     const html =
-      '<div class="modal-head"><div><h2>反馈</h2><p>遇到问题、想加功能、或者有建议，都可以直接找我。</p></div><button class="modal-close" data-close type="button">×</button></div>' +
+      '<div class="modal-head"><div><h2>反馈</h2><p>遇到问题、想加功能、或者有建议，可以直接发邮件。</p></div><button class="modal-close" data-close type="button">×</button></div>' +
       '<div class="help">' +
-      '<h3>联系作者</h3>' +
-      '<div class="fb-row"><span class="fb-label">微信</span><code class="fb-val" id="fbWx">' + esc(wx) + '</code>' +
-      '<button class="btn small ghost" type="button" data-copy="fbWx">复制</button></div>' +
-      '<p class="fb-note">加好友说一句「跨境工作台」即可。</p>' +
       '<h3>问题反馈</h3>' +
       '<div class="fb-row"><span class="fb-label">邮箱</span><code class="fb-val" id="fbMail">' + esc(mail) + '</code>' +
       '<button class="btn small ghost" type="button" data-copy="fbMail">复制</button></div>' +
