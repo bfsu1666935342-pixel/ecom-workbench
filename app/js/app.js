@@ -2512,12 +2512,14 @@ function addConfigProposal(refs, ev) {
     return f(monday) + ' ~ ' + f(sunday) + '（上周）';
   }
 
-  /** 技能卡片：产出框架 / 怎么用 / 配置与运行 */
+  /** 技能卡片：产出框架 / 怎么用 / 可以直接说 / 上次产出（不再在这里跑） */
   function openSkill(skill) {
     closeSidebar();
     const cmds = Array.isArray(skill.commands) ? skill.commands : [];
     const hasCfg = Array.isArray(skill.configFiles) && skill.configFiles.length > 0;
-    const fields = Array.isArray(skill.fields) ? skill.fields : [];
+    // 只有声明了 configFiles 的技能（周报）在卡片里改配置；
+    // 其余技能（备货、选品…）参数全在对话里定，卡片不再出现运行面板和参数表
+    const showCfg = hasCfg && !skill.noRunCard;
 
     // ① 产出框架
     const sections = Array.isArray(skill.sections) ? skill.sections : [];
@@ -2535,54 +2537,27 @@ function addConfigProposal(refs, ev) {
     // ② 怎么用
     const howto = Array.isArray(skill.howto) && skill.howto.length
       ? skill.howto
-      : ['填店铺和产品 —— 只需一次', '勾选这次要跑的产品', '点运行，或者直接跟员工说'];
+      : ['把文件或 SPU 发到对话里', '说一句要做什么，比如「核对一下上周的」', '结果存到工作区，卡片下面能看到'];
     const howHtml =
       '<h3>怎么用</h3><ol class="skill-howto">' +
       howto.map((x) => '<li>' + esc(x) + '</li>').join('') +
       '</ol>' +
-      (skill.noRunCard
-        ? '<p class="howto-note">这个技能在对话里用，不用在这里配置。</p>'
-        : '<p class="howto-note">两种方式等价：在下面改，或者直接跟员工聊。</p>');
+      (showCfg
+        ? '<p class="howto-note">产品在下面的「产品管理」里登记；出报告在对话里说一句。</p>'
+        : '<p class="howto-note">在对话里说一句就能跑，这里不用填参数。</p>');
 
-    // ③ 配置 + 运行
-    // 只有显式声明 noRunCard 的技能（参数全在对话里定）才隐藏运行区；
-    // 其余技能（周报有配置、备货没配置）都保留
-    const hideRun = Boolean(skill.noRunCard);
-    const runHtml = cmds.length && !hideRun
-      ? (hasCfg
-          ? '<div class="skill-run" data-runbox><div class="sr-loading">正在读取配置…</div></div>'
-          : '<div class="skill-run" data-runbox><div class="sr-line">' +
-            '<span class="sr-v">这个技能不用配置，直接跑；结果会存到工作区。</span>' +
-            '<button class="btn small primary" type="button" data-quickrun>运行</button></div>' +
-            '<div class="run-panel hidden" data-runpanel><button type="button" data-gorun hidden></button><div data-runresult></div></div></div>') +
-        (skill.configOnly
-          ? ''
-          : '<details class="skill-adv"><summary>高级：单独运行命令</summary><div class="run-list">' +
-            cmds
-              .map((c, i) => {
-                const need = Array.isArray(c.params) && c.params.length > 0;
-                return (
-                  '<div class="run-item"><div class="run-main"><b>' + esc(c.label) + '</b>' +
-                  (c.desc ? '<div class="run-desc">' + esc(c.desc) + '</div>' : '') +
-                  '</div><button class="btn small ghost" type="button" data-run="' + i + '">' +
-                  (need ? '填参数' : '运行') + '</button></div>'
-                );
-              })
-              .join('') +
-            '</div><div class="run-panel hidden" data-runpanel></div></details>')
+    // ③ 配置区：只有配置型技能在卡片里出现；参数形式和「高级：单独运行命令」已移除
+    const runHtml = showCfg
+      ? '<div class="skill-run" data-runbox><div class="sr-loading">正在读取配置…</div></div>'
       : '';
+    const fieldsHtml = '';
 
-    const fieldsHtml = fields.length
-      ? '<h3>按需填几项（不填也能开始）</h3><div class="form-grid">' +
-        fields
-          .map((f) => {
-            const req = f.required ? ' <b>*</b>' : '';
-            const control =
-              f.type === 'textarea'
-                ? '<textarea data-field="' + esc(f.key) + '" rows="2" placeholder="' + esc(f.placeholder || '') + '"></textarea>'
-                : '<input type="text" data-field="' + esc(f.key) + '" placeholder="' + esc(f.placeholder || '') + '">';
-            return '<div class="field"' + (f.type === 'textarea' ? ' style="grid-column:1 / -1"' : '') + '><label>' + esc(f.label || f.key) + req + '</label>' + control + '</div>';
-          })
+    // ④ 对话里可以直接说的话：点一句就带进输入框
+    const starters = Array.isArray(skill.starters) ? skill.starters : [];
+    const starterHtml = starters.length
+      ? '<h3>可以直接说</h3><div class="starter-list">' +
+        starters
+          .map((s, i) => '<button class="starter" type="button" data-starter="' + i + '">' + esc(s) + '</button>')
           .join('') +
         '</div>'
       : '';
@@ -2596,6 +2571,7 @@ function addConfigProposal(refs, ev) {
       howHtml +
       runHtml +
       fieldsHtml +
+      starterHtml +
       '<div class="lastrun" data-lastrun></div>' +
       '<div class="modal-actions"><button class="btn ghost" data-close type="button">取消</button>' +
       '<button class="btn primary" data-start type="button">用这个技能开始</button></div>';
@@ -2603,41 +2579,16 @@ function addConfigProposal(refs, ev) {
     const close = showModal(html, { wide: true });
     const modal = close.modal;
 
-    // 高级里的单独命令
-    modal.querySelectorAll('[data-run]').forEach((btn) => {
+    // 配置型技能：卡片里只保留「产品管理」
+    if (showCfg && cmds.length) loadSkillRunBox(modal, skill, cmds);
+
+    modal.querySelectorAll('[data-starter]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const cmd = cmds[Number(btn.dataset.run)];
-        if (!cmd) return;
-        const panel = modal.querySelector('[data-runpanel]');
-        panel.classList.remove('hidden');
-        panel.innerHTML =
-          '<div class="run-cmd-head">将要执行 <code>' + esc((cmd.run || []).join(' ')) + '</code></div>' +
-          (cmd.params || [])
-            .map(
-              (p) =>
-                '<div class="field"><label>' + esc(p.label) + (p.required ? ' <b>*</b>' : '') + '</label>' +
-                '<input type="text" data-param="' + esc(p.key) + '" placeholder="' + esc(p.placeholder || '') + '"></div>'
-            )
-            .join('') +
-          '<div class="run-act"><button class="btn primary" type="button" data-gorun>开始运行</button>' +
-          '<span class="run-hint">最长 ' + Math.round((cmd.timeoutMs || 180000) / 1000) + ' 秒，结果会存到工作区</span></div>' +
-          '<div data-runresult></div>';
-        panel.querySelector('[data-gorun]').addEventListener('click', () => doRunSkill(modal, skill, cmd, panel));
+        const text = starters[Number(btn.dataset.starter)] || '';
+        close();
+        applySkill(skill, {}, text);
       });
     });
-
-    if (hasCfg && cmds.length) loadSkillRunBox(modal, skill, cmds);
-
-    // 没有配置文件但有运行区的技能（如备货计划）：点运行直接跑
-    const quick = modal.querySelector('[data-quickrun]');
-    if (quick && cmds.length) {
-      quick.addEventListener('click', () => {
-        const panel = modal.querySelector('[data-runpanel]');
-        if (!panel) return;
-        panel.classList.remove('hidden');
-        doRunSkill(modal, skill, cmds[0], panel);
-      });
-    }
 
 
     // 上次产出

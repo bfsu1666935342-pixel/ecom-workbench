@@ -12,7 +12,7 @@ const DEFAULTS = {
   port: 7861,
   apiBase: 'https://api.deepseek.com',
   model: 'deepseek-flash',
-  maxSteps: 16,
+  maxSteps: 24,
   version: '1.0.0',
   extraSkillsDirs: [],
 };
@@ -33,7 +33,8 @@ function loadConfig() {
   if (process.env.ECOM_MODEL) cfg.model = process.env.ECOM_MODEL;
   cfg.port = Number.isFinite(Number(cfg.port)) ? Number(cfg.port) : DEFAULTS.port;
   cfg.apiBase = String(cfg.apiBase || DEFAULTS.apiBase).replace(/\/+$/, '');
-  cfg.maxSteps = Math.max(1, Math.min(30, Number(cfg.maxSteps) || DEFAULTS.maxSteps));
+  // 单轮工具调用步数上限：数据类任务（备货核对、周报）经常要 30+ 步，30 太小
+  cfg.maxSteps = Math.max(1, Math.min(100, Number(cfg.maxSteps) || DEFAULTS.maxSteps));
   cfg.root = ROOT;
 
   // 技能目录：内置 skills/ 在前，extraSkillsDirs 在后（同一个 id 后面的覆盖前面的）。

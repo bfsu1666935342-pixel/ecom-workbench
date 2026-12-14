@@ -499,7 +499,10 @@ async function runTurn(opts) {
   }
 
   if (!finished && !aborted) {
-    emit({ t: 'notice', message: '已达到单轮工具调用上限（' + cfg.maxSteps + ' 步），先给你目前的结果，可以继续追问。' });
+    emit({
+      t: 'notice',
+      message: '这一轮跑满了 ' + cfg.maxSteps + ' 步（单轮上限），先给你目前的结果；回一句「继续」会接着往下跑。',
+    });
   }
 
   uiAssistant.usage = usageTotal;

@@ -5,8 +5,8 @@
   "port": 7871,
   "apiBase": "https://api.deepseek.com",
   "model": "deepseek-flash",
-  "maxSteps": 24,
+  "maxSteps": 60,
   "repo": "bfsu1666935342-pixel/ecom-workbench",
   "extraSkillsDirs": ["../ecom-skills"],
-  "version": "1.6.96"
+  "version": "1.6.97"
 }
