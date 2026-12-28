@@ -199,12 +199,17 @@
 
       <section class="view page-view hidden" id="knowledgeView">
         <div class="page-inner">
-          <div class="page-head">
-            <div>
-              <h1>知识库</h1>
-              <p class="page-sub">我们自己的口径和业务差异——网上搜不到的，才值得写进来。</p>
+            <div class="page-head kb-head">
+              <div>
+                <h1>知识库</h1>
+                <p class="page-sub">我们自己的口径和业务差异——网上搜不到的，才值得写进来。</p>
+              </div>
+              <div class="kb-actions">
+                <button class="btn" id="kbExport" type="button" title="导出全部未删除条目（编号/分类/内容/备注/生效/失效/来源/时间）">导出 Excel</button>
+                <button class="btn" id="kbImportBtn" type="button" title="用导出的表格改完再导回来：有编号的更新、没编号的新增；不会删除表里没有的条目">导入 Excel</button>
+                <input type="file" id="kbImportFile" accept=".xlsx" hidden>
+              </div>
             </div>
-          </div>
 
 
           <details class="kb-help" id="kbHelp">
@@ -255,12 +260,13 @@
             <p class="kb-hint">建议 200 字以内，一条一个规则。写太长会占掉「员工一次只查 5 条」里的一个名额。</p>
           </div>
 
-          <div class="kb-toolbar">
-            <div class="kb-filters" id="kbFilters"></div>
-            <input type="search" id="kbSearch" placeholder="搜索内容 / 备注">
-            <span class="kb-count" id="kbCount"></span>
-          </div>
-          <div id="kbList" class="kb-list"></div>
+            <div class="kb-toolbar">
+              <div class="kb-filters" id="kbFilters"></div>
+              <input type="search" id="kbSearch" placeholder="搜索内容 / 备注">
+              <span class="kb-count" id="kbCount"></span>
+            </div>
+            <p class="kb-hint kb-excel-hint">Excel 导入：有「编号」的更新原条目、没有编号的新增；表里没有的条目不会被删除。导入前会自动备份。</p>
+            <div id="kbList" class="kb-list"></div>
         </div>
       </section>
 

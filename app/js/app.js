@@ -4140,6 +4140,24 @@ function addConfigProposal(refs, ev) {
   }
 
   function bindKnowledge() {
+    // 导出 / 导入 Excel
+    const exp = document.getElementById('kbExport');
+    if (exp) {
+      exp.addEventListener('click', () => {
+        window.location.href = '/api/knowledge/export';
+      });
+    }
+    const impBtn = document.getElementById('kbImportBtn');
+    const impFile = document.getElementById('kbImportFile');
+    if (impBtn && impFile) {
+      impBtn.addEventListener('click', () => impFile.click());
+      impFile.addEventListener('change', () => {
+        const f = impFile.files && impFile.files[0];
+        impFile.value = '';
+        if (f) runKnowledgeImport(f);
+      });
+    }
+
     // 第一次进来自动展开「怎么用」，之后保持收起
     const help = document.getElementById('kbHelp');
     if (help) {
@@ -4174,6 +4192,67 @@ function addConfigProposal(refs, ev) {
     }
     const eff = document.getElementById('kbEffective');
     if (eff) eff.value = new Date().toISOString().slice(0, 10);
+  }
+
+  // ---------------- 知识库 Excel 导入 ----------------
+  function kbFileBase64(file) {
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => {
+        const s = String(fr.result || '');
+        const i = s.indexOf(',');
+        resolve(i >= 0 ? s.slice(i + 1) : s);
+      };
+      fr.onerror = () => reject(new Error('文件读取失败'));
+      fr.readAsDataURL(file);
+    });
+  }
+
+  function showKbImportResult(r) {
+    const errs = Array.isArray(r.errors) ? r.errors : [];
+    const rows = errs
+      .slice(0, 30)
+      .map((e) => '<li>第 ' + esc(String(e.row)) + ' 行：' + esc(e.message) + '</li>')
+      .join('');
+    const html =
+      '<div class="modal-head"><div><h2>导入完成</h2><p>' +
+      (r.filename ? '文件：' + esc(r.filename) + '；' : '') +
+      '导入前已备份原知识库</p></div><button class="modal-close" data-close type="button">×</button></div>' +
+      '<div class="help">' +
+      '<p>新增 <b>' + Number(r.added || 0) + '</b> 条 · 更新 <b>' + Number(r.updated || 0) + '</b> 条' +
+      (r.skipped ? ' · 跳过空行 <b>' + Number(r.skipped) + '</b> 条' : '') +
+      ' · 现在共 <b>' + Number(r.total || 0) + '</b> 条</p>' +
+      (errs.length
+        ? '<h3>有 ' + errs.length + ' 行没导入</h3><ul>' + rows +
+          (errs.length > 30 ? '<li>…还有 ' + (errs.length - 30) + ' 行</li>' : '') +
+          '</ul>'
+        : '') +
+      '<h3>导入规则</h3><ul>' +
+      '<li>有「编号」且在知识库里 → 更新原条目</li>' +
+      '<li>没有编号、或编号找不到 → 当作新增一条</li>' +
+      '<li>表里没有的条目不会被删除</li>' +
+      '</ul></div>' +
+      '<div class="modal-actions"><button class="btn primary" data-close type="button">知道了</button></div>';
+    showModal(html, {});
+  }
+
+  async function runKnowledgeImport(file) {
+    if (!/\.xlsx$/i.test(file.name)) return toast('只支持 .xlsx（Excel）文件', true);
+    if (file.size > 10 * 1024 * 1024) return toast('文件太大了（上限 10MB）', true);
+    try {
+      const data = await kbFileBase64(file);
+      const resp = await fetch('/api/knowledge/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filename: file.name, data }),
+      });
+      const out = await resp.json();
+      if (!resp.ok || !out.ok) throw new Error(out.error || '导入失败');
+      showKbImportResult(out);
+      loadKnowledge();
+    } catch (err) {
+      toast('导入失败：' + err.message, true);
+    }
   }
 
   function bindEvents() {

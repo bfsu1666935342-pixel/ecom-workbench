@@ -126,6 +126,121 @@ class Knowledge {
     return this.update(id, { deleted: true });
   }
 
+  /**
+   * 批量导入（来自 Excel）。按 id 匹配：有就更新，没有就新增；不会删除表里没出现的条目。
+   * 返回 { added, updated, skipped, errors, total, backup }
+   */
+  importRows(rows) {
+    const doc = this.read();
+    const byId = new Map(doc.items.map((x) => [x.id, x]));
+    const errors = [];
+    let added = 0;
+    let updated = 0;
+    let skipped = 0;
+    const now = Date.now();
+
+    for (const r of rows || []) {
+      const rowNo = r.rowNo;
+      const content = String(r.content == null ? '' : r.content).trim();
+      const note = String(r.note == null ? '' : r.note).trim();
+      const rawCat = String(r.category == null ? '' : r.category).trim();
+      const id = String(r.id == null ? '' : r.id).trim();
+      const effectiveRaw = String(r.effective == null ? '' : r.effective).trim();
+      const expiresRaw = String(r.expires == null ? '' : r.expires).trim();
+      const sourceRaw = String(r.source == null ? '' : r.source).trim();
+
+      if (!content && !note && !rawCat && !id && !effectiveRaw && !expiresRaw && !sourceRaw) {
+        skipped += 1;
+        continue;
+      }
+      if (!content) {
+        errors.push({ row: rowNo, message: '内容不能为空' });
+        continue;
+      }
+      if (content.length > 2000) {
+        errors.push({ row: rowNo, message: '内容超过 2000 字' });
+        continue;
+      }
+      if (effectiveRaw && !isDate(effectiveRaw)) {
+        errors.push({ row: rowNo, message: '生效日期格式不对：' + effectiveRaw + '（应为 YYYY-MM-DD）' });
+        continue;
+      }
+      if (expiresRaw && !isDate(expiresRaw)) {
+        errors.push({ row: rowNo, message: '失效日期格式不对：' + expiresRaw + '（应为 YYYY-MM-DD）' });
+        continue;
+      }
+      if (effectiveRaw && expiresRaw && expiresRaw < effectiveRaw) {
+        errors.push({ row: rowNo, message: '失效时间不能早于生效时间' });
+        continue;
+      }
+
+      const category = CATEGORIES.includes(rawCat) ? rawCat : LEGACY[rawCat] || '其他';
+      const source = SOURCES.includes(sourceRaw) ? sourceRaw : '手写';
+      const existing = id ? byId.get(id) : null;
+
+      if (existing) {
+        existing.category = category;
+        existing.content = content;
+        existing.note = note;
+        existing.effective = effectiveRaw;
+        existing.expires = expiresRaw;
+        existing.source = source;
+        existing.deleted = false;
+        existing.updatedAt = now;
+        updated += 1;
+      } else {
+        let nid = 'k-' + now.toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+        while (byId.has(nid)) nid = 'k-' + now.toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+        const item = {
+          id: nid,
+          category,
+          content,
+          note,
+          effective: effectiveRaw || today(),
+          expires: expiresRaw,
+          source,
+          createdAt: now,
+          updatedAt: now,
+          deleted: false,
+        };
+        doc.items.push(item);
+        byId.set(nid, item);
+        added += 1;
+      }
+    }
+
+    let backup = '';
+    if (added || updated) {
+      try {
+        if (fs.existsSync(this.file)) {
+          const d = new Date();
+          const stamp =
+            d.getFullYear() +
+            String(d.getMonth() + 1).padStart(2, '0') +
+            String(d.getDate()).padStart(2, '0') +
+            '-' +
+            String(d.getHours()).padStart(2, '0') +
+            String(d.getMinutes()).padStart(2, '0') +
+            String(d.getSeconds()).padStart(2, '0');
+          backup = 'knowledge.json.bak-' + stamp;
+          fs.copyFileSync(this.file, path.join(this.dir, backup));
+        }
+      } catch {
+        /* 备份失败不影响导入 */
+      }
+      this.write(doc);
+    }
+
+    return {
+      added,
+      updated,
+      skipped,
+      errors,
+      total: doc.items.filter((x) => !x.deleted).length,
+      backup,
+    };
+  }
+
   /** 给员工用：只返回当下有效、且相关的几条 */
   search(query, { category = '', categories = null, limit = 5 } = {}) {
     const now = today();

@@ -10,8 +10,9 @@ const { readConfig, saveConfig, configFiles } = require('./skillconfig');
 const proposals = require('./proposals');
 const confirmations = require('./confirmations');
 const runs = require('./runs');
-const { Knowledge, CATEGORIES, SOURCES } = require('./knowledge');
-let knowledge = null;
+  const { Knowledge, CATEGORIES, SOURCES } = require('./knowledge');
+  const kbxlsx = require('./kbxlsx');
+  let knowledge = null;
 function kb(store) {
   if (!knowledge) knowledge = new Knowledge(store.dataDir);
   return knowledge;
@@ -788,6 +789,44 @@ const spusCache = new Map(); // 按店铺列 SPU 的缓存（10 分钟）
       try {
         kb(store).remove(String(url.searchParams.get('id') || ''));
         sendJson(res, 200, { ok: true });
+      } catch (err) {
+        sendJson(res, err.status || 400, { ok: false, error: friendlyError(err) });
+      }
+      return true;
+    }
+
+    // 知识库 Excel 导出（全部字段，未删除条目）
+    if (pathname === '/api/knowledge/export' && req.method === 'GET') {
+      try {
+        const items = kb(store).list({});
+        const buf = kbxlsx.toXlsx(items);
+        const d = new Date();
+        const p = (n) => String(n).padStart(2, '0');
+        const stamp = '' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate());
+        res.writeHead(200, {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Length': buf.length,
+          'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent('知识库-' + stamp + '.xlsx'),
+          'Cache-Control': 'no-store',
+        });
+        res.end(buf);
+      } catch (err) {
+        sendJson(res, 500, { ok: false, error: friendlyError(err) });
+      }
+      return true;
+    }
+
+    // 知识库 Excel 导入（base64 的 xlsx；有编号更新、无编号新增，不删除）
+    if (pathname === '/api/knowledge/import' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req, 20 * 1024 * 1024);
+        const raw = String(body.data || '').replace(/^data:[^,]*,/, '');
+        if (!raw) throw Object.assign(new Error('没有收到文件内容'), { status: 400 });
+        const buf = Buffer.from(raw, 'base64');
+        if (!buf.length) throw Object.assign(new Error('文件是空的'), { status: 400 });
+        const parsed = kbxlsx.parseRows(buf);
+        const result = kb(store).importRows(parsed.rows);
+        sendJson(res, 200, Object.assign({ ok: true, filename: String(body.filename || '') }, result));
       } catch (err) {
         sendJson(res, err.status || 400, { ok: false, error: friendlyError(err) });
       }

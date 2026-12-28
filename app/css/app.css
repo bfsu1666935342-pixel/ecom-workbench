@@ -1909,8 +1909,11 @@ input[type="password"]::-webkit-credentials-auto-fill-button {
 .kb-grow { flex: 1 1 320px; }
 .kb-full { width: 100%; }
 .kb-field textarea { resize: vertical; line-height: 1.6; }
-.kb-hint { color: var(--muted); font-size: 11px; margin: 2px 0 0; }
-.kb-toolbar { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+  .kb-hint { color: var(--muted); font-size: 11px; margin: 2px 0 0; }
+  .kb-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+  .kb-actions { display: flex; gap: 8px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
+  .kb-excel-hint { margin: -4px 0 12px; }
+  .kb-toolbar { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
 .kb-filters { display: flex; gap: 6px; flex-wrap: wrap; }
 .kb-chip { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 4px 12px; font-size: 12px; cursor: pointer; color: #444; }
 .kb-chip.active { background: var(--primary); border-color: var(--primary); color: var(--bg); }
